@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { Attachment, SendEmailParams } from "isent";
+import type { Attachment, SendEmailParams } from "@isent/isent";
 import { addresses, type Command, type CommandInput, pairs, str } from "../command";
 import { usage } from "../errors";
 import { apiClient, requireSession, unwrap } from "../session";

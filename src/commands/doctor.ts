@@ -1,4 +1,4 @@
-import type { Domain } from "isent";
+import type { Domain } from "@isent/isent";
 import type { Command } from "../command";
 import { maskKey } from "../credentials";
 import { CliError, EXIT, fromIsentError } from "../errors";

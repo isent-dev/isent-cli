@@ -200,7 +200,7 @@ jobs:
       - name: Verify isent-cli provenance on npm
         env:
           VERSION: ${{ needs.release-please.outputs.version || needs.check-ref.outputs.version }}
-        run: node scripts/release/registry.mjs npm --name isent-cli --version "$VERSION" --dir . --require-published
+        run: node scripts/release/registry.mjs npm --name isent-cli --version "$VERSION" --dir . --wait 480 --require-published
       - name: Dispatch release-cli.yml on tag vX.Y.Z unless binaries and Homebrew formula are complete
         env:
           VERSION: ${{ needs.release-please.outputs.version || needs.check-ref.outputs.version }}

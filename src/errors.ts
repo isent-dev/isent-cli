@@ -1,4 +1,4 @@
-import type { IsentError } from "isent";
+import type { IsentError } from "@isent/isent";
 
 /**
  * Exit codes, documented in the README:

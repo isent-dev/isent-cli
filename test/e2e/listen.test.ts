@@ -1,5 +1,5 @@
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
-import { verifyWebhook } from "isent";
+import { verifyWebhook } from "@isent/isent";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { freePort, spawnCli, waitFor } from "./helpers";
 

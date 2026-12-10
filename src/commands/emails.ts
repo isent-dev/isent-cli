@@ -1,4 +1,4 @@
-import type { Email } from "isent";
+import type { Email } from "@isent/isent";
 import { arg, type Command, confirm, duration, int, PAGE, str, YES } from "../command";
 import { follow } from "../follow";
 import { formatTime, type Output } from "../output";
