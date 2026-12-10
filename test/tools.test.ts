@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { verifyWebhook } from "isent";
+import { verifyWebhook } from "@isent/isent";
 import { describe, expect, it } from "vitest";
 import { MCP_TOOL_GROUPS, WINDOWS_NPX_BOOTSTRAP } from "../src/commands/mcp";
 import { hasPrivateFilePermissions, windowsSystemExecutable } from "../src/config";

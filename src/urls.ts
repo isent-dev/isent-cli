@@ -1,4 +1,4 @@
-import { DEFAULT_BASE_URL } from "isent";
+import { DEFAULT_BASE_URL } from "@isent/isent";
 import type { Context } from "./context";
 import { usage } from "./errors";
 

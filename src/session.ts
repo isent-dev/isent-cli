@@ -1,4 +1,4 @@
-import { Isent, VERSION as SDK_VERSION } from "isent";
+import { Isent, VERSION as SDK_VERSION } from "@isent/isent";
 import { type Config, DEFAULT_PROFILE, loadConfig, type Profile, profileName, type StoreName, storedCredentialAccount } from "./config";
 import type { Context } from "./context";
 import { readKey } from "./credentials";
@@ -105,7 +105,7 @@ export function apiClient(ctx: Context, key: string): Isent<false> {
 }
 
 /** The data of an SDK result, or the error as a CLI error. */
-export async function unwrap<T>(result: Promise<{ data: T | null; error: import("isent").IsentError | null }>): Promise<T> {
+export async function unwrap<T>(result: Promise<{ data: T | null; error: import("@isent/isent").IsentError | null }>): Promise<T> {
   const { data, error } = await result;
   if (error) throw fromIsentError(error);
   return data as T;

@@ -1,4 +1,4 @@
-import type { DnsRecord, Domain } from "isent";
+import type { DnsRecord, Domain } from "@isent/isent";
 import { arg, bool, type Command, confirm, str, YES } from "../command";
 import { formatTime, type Output } from "../output";
 import { apiClient, requireSession, unwrap } from "../session";

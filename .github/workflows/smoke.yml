@@ -122,24 +122,26 @@ jobs:
           tgz="$RUNNER_TEMP/smoke-bundle/isent-cli-$VERSION.tgz"
           node "$GITHUB_WORKSPACE/scripts/release/registry.mjs" npm --name isent-cli --version "$VERSION" --dir . --ref "$tag_ref" --out-tgz "$tgz" --require-published
           tgz_sha=$(sha256sum "$tgz" | awk '{print $1}')
-          mkdir -p "$RUNNER_TEMP/cli-npm-prep/node_modules/isent-cli" "$RUNNER_TEMP/cli-npm-prep/node_modules/isent" "$RUNNER_TEMP/cli-npm-prep/node_modules/.bin"
+          sdk_dir="$RUNNER_TEMP/cli-npm-prep/node_modules/@isent/isent"
+          mkdir -p "$RUNNER_TEMP/cli-npm-prep/node_modules/isent-cli" "$sdk_dir" "$RUNNER_TEMP/cli-npm-prep/node_modules/.bin"
           tar -xzf "$tgz" --strip-components=1 -C "$RUNNER_TEMP/cli-npm-prep/node_modules/isent-cli"
           test "$(jq -r .version "$RUNNER_TEMP/cli-npm-prep/node_modules/isent-cli/package.json")" = "$VERSION"
-          jq -e '((.dependencies // {}) | keys) == ["isent"]' "$RUNNER_TEMP/cli-npm-prep/node_modules/isent-cli/package.json" >/dev/null
+          jq -e '((.dependencies // {}) | keys) == ["@isent/isent"]' "$RUNNER_TEMP/cli-npm-prep/node_modules/isent-cli/package.json" >/dev/null
           # Resolve exact locked isent SDK version from the CLI release tag's committed bun.lock, never floating npm ranges.
           isent_ver=$(git show "$tag_sha:bun.lock" | node -e '
             const fs = require("node:fs");
             const text = fs.readFileSync(0, "utf8");
-            const m = text.match(/"isent"\s*:\s*\[\s*"isent@([^"]+)"/);
-            if (!m) { console.error("Missing locked isent entry in bun.lock"); process.exit(1); }
+            const m = text.match(/"@isent\/isent"\s*:\s*\[\s*"@isent\/isent@([^"]+)"/);
+            if (!m) { console.error("Missing locked @isent/isent entry in bun.lock"); process.exit(1); }
             process.stdout.write(m[1]);
           ')
           node "$GITHUB_WORKSPACE/scripts/release/guard.mjs" version semver "$isent_ver"
-          # Cryptographically verify isent@<ver> npm provenance (npm audit signatures + SLSA signing workflow + GitHub tag SHA) against isent-dev/isent-node.
-          node "$GITHUB_WORKSPACE/scripts/release/registry.mjs" npm --repo isent-dev/isent-node --name isent --version "$isent_ver" --out-tgz "$RUNNER_TEMP/isent-$isent_ver.tgz" --require-published
-          tar -xzf "$RUNNER_TEMP/isent-$isent_ver.tgz" --strip-components=1 -C "$RUNNER_TEMP/cli-npm-prep/node_modules/isent"
-          test "$(jq -r .version "$RUNNER_TEMP/cli-npm-prep/node_modules/isent/package.json")" = "$isent_ver"
-          jq -e '((.dependencies // {}) | length) == 0' "$RUNNER_TEMP/cli-npm-prep/node_modules/isent/package.json" >/dev/null
+          # Verify the SDK's signed npm provenance against the Node repository's release tag.
+          node "$GITHUB_WORKSPACE/scripts/release/registry.mjs" npm --repo isent-dev/isent-node --name @isent/isent --version "$isent_ver" --out-tgz "$RUNNER_TEMP/isent-$isent_ver.tgz" --require-published
+          tar -xzf "$RUNNER_TEMP/isent-$isent_ver.tgz" --strip-components=1 -C "$sdk_dir"
+          test "$(jq -r .name "$sdk_dir/package.json")" = "@isent/isent"
+          test "$(jq -r .version "$sdk_dir/package.json")" = "$isent_ver"
+          jq -e '((.dependencies // {}) | length) == 0' "$sdk_dir/package.json" >/dev/null
           chmod +x "$RUNNER_TEMP/cli-npm-prep/node_modules/isent-cli/dist/cli.js"
           ln -s ../isent-cli/dist/cli.js "$RUNNER_TEMP/cli-npm-prep/node_modules/.bin/isent"
           tar -C "$RUNNER_TEMP/cli-npm-prep" -czf "$RUNNER_TEMP/smoke-bundle/cli-npm-bundle.tar.gz" node_modules

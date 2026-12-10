@@ -1,4 +1,4 @@
-import type { IsentError } from "isent";
+import type { IsentError } from "@isent/isent";
 import type { Context } from "./context";
 import { fromIsentError } from "./errors";
 import type { Output } from "./output";

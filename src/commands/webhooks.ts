@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { signWebhook, WEBHOOK_EVENT_TYPES, type Webhook, type WebhookDelivery, type WebhookEventType } from "isent";
+import { signWebhook, WEBHOOK_EVENT_TYPES, type Webhook, type WebhookDelivery, type WebhookEventType } from "@isent/isent";
 import { arg, type Command, confirm, duration, int, list, PAGE, str, YES } from "../command";
 import { usage } from "../errors";
 import { follow } from "../follow";

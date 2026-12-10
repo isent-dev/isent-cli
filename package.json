@@ -52,7 +52,7 @@
     "format": "biome check --write ."
   },
   "dependencies": {
-    "isent": "^1.0.0"
+    "@isent/isent": "^1.0.0"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",

@@ -1573,6 +1573,9 @@ export const checkPackagist = async (
 
 export const NPM_WORKFLOW = `https://github.com/${REPOSITORY}/.github/workflows/release.yml@refs/heads/main`;
 
+const npmReleaseTag = (repo, name, version) =>
+  repo === "isent-dev/isent-node" && name === "@isent/isent" && version === "1.0.0" ? "v1.0.0-scoped-npm" : `v${version}`;
+
 const bundleCertificate = (bundle) =>
   bundle?.verificationMaterial?.certificate?.rawBytes ?? bundle?.verificationMaterial?.x509CertificateChain?.certificates?.[0]?.rawBytes;
 
@@ -1698,7 +1701,7 @@ export const verifyNpm = async (name, version, { repo = REPOSITORY, fetchImpl = 
     .map((entry) => entry.slice(4));
   const allowedWorkflows = [
     `https://github.com/${repo}/.github/workflows/release.yml@refs/heads/main`,
-    `https://github.com/${repo}/.github/workflows/release.yml@refs/tags/v${version}`,
+    `https://github.com/${repo}/.github/workflows/release.yml@refs/tags/${npmReleaseTag(repo, name, version)}`,
   ];
   if (!uris.some((u) => allowedWorkflows.includes(u)))
     throw fail(`its provenance was signed for ${uris.join(", ") || "no workflow"}, not ${allowedWorkflows.join(" or ")}`);
@@ -1794,18 +1797,19 @@ export const checkNpm = async (
     }
   } else {
     const verified = await verifyNpm(name, version, { repo, fetchImpl, exec, ...options });
+    const tag = npmReleaseTag(repo, name, version);
     const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
     const ghHeaders = {
       accept: "application/vnd.github+json",
       "x-github-api-version": "2022-11-28",
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     };
-    const tagRes = await get(`https://api.github.com/repos/${repo}/git/ref/tags/${encodeURIComponent(`v${version}`)}`, {
+    const tagRes = await get(`https://api.github.com/repos/${repo}/git/ref/tags/${encodeURIComponent(tag)}`, {
       headers: ghHeaders,
       fetchImpl,
     });
     if (tagRes.status !== 200)
-      throw new NotVerified("npm", `${name}@${version}`, `GitHub tag v${version} on ${repo} could not be read (${tagRes.status})`, page);
+      throw new NotVerified("npm", `${name}@${version}`, `GitHub tag ${tag} on ${repo} could not be read (${tagRes.status})`, page);
     let obj = tagRes.body?.object;
     for (let depth = 0; obj?.type === "tag" && depth < 8; depth++) {
       const tagObj = await get(`https://api.github.com/repos/${repo}/git/tags/${obj.sha}`, { headers: ghHeaders, fetchImpl });
@@ -1822,12 +1826,12 @@ export const checkNpm = async (
       throw new NotVerified(
         "npm",
         `${name}@${version}`,
-        `tag v${version} on ${repo} points to ${obj?.sha ?? "none"}, not provenance commit ${verified.runCommit}`,
+        `tag ${tag} on ${repo} points to ${obj?.sha ?? "none"}, not provenance commit ${verified.runCommit}`,
         page,
       );
     }
     source = verified.runCommit;
-    note = `${verified.note} (matches ${repo} tag v${version})`;
+    note = `${verified.note} (matches ${repo} tag ${tag})`;
     sha512 = verified.sha512;
     tarballUrl = verified.tarballUrl;
   }
@@ -1851,7 +1855,7 @@ export const checkNpm = async (
     mkdirSync(dirname(outTgz), { recursive: true });
     writeOut(outTgz, downloaded.body);
   }
-  return { published: true, sha512, note: `${note}; built from ${source}, the same ${dir} as ${ref}` };
+  return { published: true, sha512, note: repo === REPOSITORY ? `${note}; built from ${source}, the same ${dir} as ${ref}` : note };
 };
 
 // CLI -----------------------------------------------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-import type { ContactPropertyValue } from "isent";
+import type { ContactPropertyValue } from "@isent/isent";
 import { arg, bool, type Command, confirm, int, list, PAGE, pairs, str, YES } from "../command";
 import { usage } from "../errors";
 import { formatTime } from "../output";
