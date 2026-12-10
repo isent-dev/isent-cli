@@ -1,0 +1,64 @@
+name: CLI binaries
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    outputs:
+      artifact:
+        description: The name of the artifact holding the archives and SHA256SUMS.
+        value: ${{ jobs.binaries.outputs.artifact }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-binaries-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  binaries:
+    name: Build binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      artifact: isent-cli-binaries
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: CLI tests
+        run: bun run test
+      - name: Compile (darwin-arm64, darwin-x64, linux-x64, linux-arm64, windows-x64)
+        run: bun run build:binaries
+      - name: Smoke test (linux-x64)
+        working-directory: dist/bin
+        run: |
+          mkdir -p "$RUNNER_TEMP/cli-smoke"
+          tar -xzf isent-*-linux-x64.tar.gz -C "$RUNNER_TEMP/cli-smoke"
+          bin=$(echo "$RUNNER_TEMP"/cli-smoke/isent-*-linux-x64/isent)
+          "$bin" --version
+          "$bin" --help > /dev/null
+          set +e
+          ISENT_CONFIG_DIR="$RUNNER_TEMP/isent" ISENT_CREDENTIAL_STORE=file "$bin" emails list
+          code=$?
+          set -e
+          test "$code" -eq 3
+          sha256sum --check --strict SHA256SUMS
+      - name: Verify archive inventory and SHA256SUMS
+        run: |
+          version=$(node -p "require('./package.json').version")
+          node scripts/release/guard.mjs version semver "$version"
+          node scripts/release/cli-release.mjs check-dir --version "$version" --dir dist/bin
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: isent-cli-binaries
+          path: dist/bin/*
+          retention-days: 7
+          if-no-files-found: error
