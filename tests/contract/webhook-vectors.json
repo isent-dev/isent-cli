@@ -1,0 +1,138 @@
+{
+  "description": "Standard Webhooks test vectors for isent. Signature: v1,<base64 HMAC-SHA256 of `${webhook-id}.${webhook-timestamp}.${payload}`> keyed with the base64-decoded part of the secret after whsec_. Tolerance 300 s. `now` is the verifier's clock in Unix seconds; `payload` is the exact request body (UTF-8). `expect` is valid or the reason the SDK reports.",
+  "secret": "whsec_aXNlbnQgdGVzdCB2ZWN0b3JzLCBub3QgYSByZWFsIHNlY3JldA==",
+  "tolerance": 300,
+  "cases": [
+    {
+      "name": "valid",
+      "payload": "{\"type\":\"email.delivered\",\"created_at\":\"2025-12-03T00:00:00.000Z\",\"data\":{\"email_id\":\"em_01JEZ0K7Q8R6V3M2N1P0B9C8D7\",\"from\":\"Acme <hello@mail.acme.com>\",\"to\":[\"amira@example.com\"],\"subject\":\"Welcome to Acme\",\"tags\":[{\"name\":\"category\",\"value\":\"welcome\"}],\"broadcast_id\":null,\"created_at\":\"2025-12-02T23:59:58.000Z\",\"event\":{\"smtpResponse\":\"250 2.0.0 OK\",\"recipients\":[\"amira@example.com\"]}}}",
+      "headers": {
+        "webhook-id": "msg_2p5mVg4xYkT9cQ1sHn8LrA3e",
+        "webhook-timestamp": "1764720000",
+        "webhook-signature": "v1,XM3bsl4zLy3unUIF+ojSZe/w8EwwW+7bAvSN+x57yvg="
+      },
+      "now": 1764720010,
+      "expect": "valid"
+    },
+    {
+      "name": "valid, non-ASCII payload",
+      "payload": "{\"type\":\"email.received\",\"created_at\":\"2025-12-03T00:00:00.000Z\",\"data\":{\"email_id\":\"em_01JEZ0M2X4Y6Z8A0B2C4D6E8F0\",\"inbox_id\":null,\"thread_id\":null,\"from\":\"zoë@example.com\",\"to\":[\"support@acme.com\"],\"cc\":[],\"subject\":\"Grüße — ça va? 👋\",\"message_id\":\"<abc@example.com>\",\"attachments\":[{\"filename\":\"invoice.pdf\",\"content_type\":\"application/pdf\",\"size\":1024}],\"created_at\":\"2025-12-03T00:00:00.000Z\"}}",
+      "headers": {
+        "webhook-id": "msg_2p5mVg4xYkT9cQ1sHn8LrA3e",
+        "webhook-timestamp": "1764720000",
+        "webhook-signature": "v1,rImP9rh1TrgkTpDS81CMw1SvPCiXI7Odk6lihiLqcZw="
+      },
+      "now": 1764720000,
+      "expect": "valid"
+    },
+    {
+      "name": "valid, several signatures (rotation): one matches",
+      "payload": "{\"type\":\"email.delivered\",\"created_at\":\"2025-12-03T00:00:00.000Z\",\"data\":{\"email_id\":\"em_01JEZ0K7Q8R6V3M2N1P0B9C8D7\",\"from\":\"Acme <hello@mail.acme.com>\",\"to\":[\"amira@example.com\"],\"subject\":\"Welcome to Acme\",\"tags\":[{\"name\":\"category\",\"value\":\"welcome\"}],\"broadcast_id\":null,\"created_at\":\"2025-12-02T23:59:58.000Z\",\"event\":{\"smtpResponse\":\"250 2.0.0 OK\",\"recipients\":[\"amira@example.com\"]}}}",
+      "headers": {
+        "webhook-id": "msg_2p5mVg4xYkT9cQ1sHn8LrA3e",
+        "webhook-timestamp": "1764720000",
+        "webhook-signature": "v1,BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc= v1,u36vUvtt3XNtcw1pwDah/zYOs4uL5Em2untE69IAEdE= v1,XM3bsl4zLy3unUIF+ojSZe/w8EwwW+7bAvSN+x57yvg="
+      },
+      "now": 1764720000,
+      "expect": "valid"
+    },
+    {
+      "name": "valid, at the edge of the 300 s tolerance",
+      "payload": "{\"type\":\"email.delivered\",\"created_at\":\"2025-12-03T00:00:00.000Z\",\"data\":{\"email_id\":\"em_01JEZ0K7Q8R6V3M2N1P0B9C8D7\",\"from\":\"Acme <hello@mail.acme.com>\",\"to\":[\"amira@example.com\"],\"subject\":\"Welcome to Acme\",\"tags\":[{\"name\":\"category\",\"value\":\"welcome\"}],\"broadcast_id\":null,\"created_at\":\"2025-12-02T23:59:58.000Z\",\"event\":{\"smtpResponse\":\"250 2.0.0 OK\",\"recipients\":[\"amira@example.com\"]}}}",
+      "headers": {
+        "webhook-id": "msg_2p5mVg4xYkT9cQ1sHn8LrA3e",
+        "webhook-timestamp": "1764720000",
+        "webhook-signature": "v1,XM3bsl4zLy3unUIF+ojSZe/w8EwwW+7bAvSN+x57yvg="
+      },
+      "now": 1764720300,
+      "expect": "valid"
+    },
+    {
+      "name": "tampered payload",
+      "payload": "{\"type\":\"email.delivered\",\"created_at\":\"2025-12-03T00:00:00.000Z\",\"data\":{\"email_id\":\"em_01JEZ0K7Q8R6V3M2N1P0B9C8D7\",\"from\":\"Acme <hello@mail.acme.com>\",\"to\":[\"amira@example.com\"],\"subject\":\"Welcomf to Acme\",\"tags\":[{\"name\":\"category\",\"value\":\"welcome\"}],\"broadcast_id\":null,\"created_at\":\"2025-12-02T23:59:58.000Z\",\"event\":{\"smtpResponse\":\"250 2.0.0 OK\",\"recipients\":[\"amira@example.com\"]}}}",
+      "headers": {
+        "webhook-id": "msg_2p5mVg4xYkT9cQ1sHn8LrA3e",
+        "webhook-timestamp": "1764720000",
+        "webhook-signature": "v1,XM3bsl4zLy3unUIF+ojSZe/w8EwwW+7bAvSN+x57yvg="
+      },
+      "now": 1764720000,
+      "expect": "invalid_signature"
+    },
+    {
+      "name": "tampered id",
+      "payload": "{\"type\":\"email.delivered\",\"created_at\":\"2025-12-03T00:00:00.000Z\",\"data\":{\"email_id\":\"em_01JEZ0K7Q8R6V3M2N1P0B9C8D7\",\"from\":\"Acme <hello@mail.acme.com>\",\"to\":[\"amira@example.com\"],\"subject\":\"Welcome to Acme\",\"tags\":[{\"name\":\"category\",\"value\":\"welcome\"}],\"broadcast_id\":null,\"created_at\":\"2025-12-02T23:59:58.000Z\",\"event\":{\"smtpResponse\":\"250 2.0.0 OK\",\"recipients\":[\"amira@example.com\"]}}}",
+      "headers": {
+        "webhook-id": "msg_other",
+        "webhook-timestamp": "1764720000",
+        "webhook-signature": "v1,XM3bsl4zLy3unUIF+ojSZe/w8EwwW+7bAvSN+x57yvg="
+      },
+      "now": 1764720000,
+      "expect": "invalid_signature"
+    },
+    {
+      "name": "signed with another secret",
+      "payload": "{\"type\":\"email.delivered\",\"created_at\":\"2025-12-03T00:00:00.000Z\",\"data\":{\"email_id\":\"em_01JEZ0K7Q8R6V3M2N1P0B9C8D7\",\"from\":\"Acme <hello@mail.acme.com>\",\"to\":[\"amira@example.com\"],\"subject\":\"Welcome to Acme\",\"tags\":[{\"name\":\"category\",\"value\":\"welcome\"}],\"broadcast_id\":null,\"created_at\":\"2025-12-02T23:59:58.000Z\",\"event\":{\"smtpResponse\":\"250 2.0.0 OK\",\"recipients\":[\"amira@example.com\"]}}}",
+      "headers": {
+        "webhook-id": "msg_2p5mVg4xYkT9cQ1sHn8LrA3e",
+        "webhook-timestamp": "1764720000",
+        "webhook-signature": "v1,u36vUvtt3XNtcw1pwDah/zYOs4uL5Em2untE69IAEdE="
+      },
+      "now": 1764720000,
+      "expect": "invalid_signature"
+    },
+    {
+      "name": "unknown signature version only",
+      "payload": "{\"type\":\"email.delivered\",\"created_at\":\"2025-12-03T00:00:00.000Z\",\"data\":{\"email_id\":\"em_01JEZ0K7Q8R6V3M2N1P0B9C8D7\",\"from\":\"Acme <hello@mail.acme.com>\",\"to\":[\"amira@example.com\"],\"subject\":\"Welcome to Acme\",\"tags\":[{\"name\":\"category\",\"value\":\"welcome\"}],\"broadcast_id\":null,\"created_at\":\"2025-12-02T23:59:58.000Z\",\"event\":{\"smtpResponse\":\"250 2.0.0 OK\",\"recipients\":[\"amira@example.com\"]}}}",
+      "headers": {
+        "webhook-id": "msg_2p5mVg4xYkT9cQ1sHn8LrA3e",
+        "webhook-timestamp": "1764720000",
+        "webhook-signature": "v2,XM3bsl4zLy3unUIF+ojSZe/w8EwwW+7bAvSN+x57yvg="
+      },
+      "now": 1764720000,
+      "expect": "invalid_signature"
+    },
+    {
+      "name": "expired: 301 s old",
+      "payload": "{\"type\":\"email.delivered\",\"created_at\":\"2025-12-03T00:00:00.000Z\",\"data\":{\"email_id\":\"em_01JEZ0K7Q8R6V3M2N1P0B9C8D7\",\"from\":\"Acme <hello@mail.acme.com>\",\"to\":[\"amira@example.com\"],\"subject\":\"Welcome to Acme\",\"tags\":[{\"name\":\"category\",\"value\":\"welcome\"}],\"broadcast_id\":null,\"created_at\":\"2025-12-02T23:59:58.000Z\",\"event\":{\"smtpResponse\":\"250 2.0.0 OK\",\"recipients\":[\"amira@example.com\"]}}}",
+      "headers": {
+        "webhook-id": "msg_2p5mVg4xYkT9cQ1sHn8LrA3e",
+        "webhook-timestamp": "1764720000",
+        "webhook-signature": "v1,XM3bsl4zLy3unUIF+ojSZe/w8EwwW+7bAvSN+x57yvg="
+      },
+      "now": 1764720301,
+      "expect": "timestamp_too_old"
+    },
+    {
+      "name": "from the future: 301 s ahead",
+      "payload": "{\"type\":\"email.delivered\",\"created_at\":\"2025-12-03T00:00:00.000Z\",\"data\":{\"email_id\":\"em_01JEZ0K7Q8R6V3M2N1P0B9C8D7\",\"from\":\"Acme <hello@mail.acme.com>\",\"to\":[\"amira@example.com\"],\"subject\":\"Welcome to Acme\",\"tags\":[{\"name\":\"category\",\"value\":\"welcome\"}],\"broadcast_id\":null,\"created_at\":\"2025-12-02T23:59:58.000Z\",\"event\":{\"smtpResponse\":\"250 2.0.0 OK\",\"recipients\":[\"amira@example.com\"]}}}",
+      "headers": {
+        "webhook-id": "msg_2p5mVg4xYkT9cQ1sHn8LrA3e",
+        "webhook-timestamp": "1764720000",
+        "webhook-signature": "v1,XM3bsl4zLy3unUIF+ojSZe/w8EwwW+7bAvSN+x57yvg="
+      },
+      "now": 1764719699,
+      "expect": "timestamp_too_new"
+    },
+    {
+      "name": "timestamp changed after signing",
+      "payload": "{\"type\":\"email.delivered\",\"created_at\":\"2025-12-03T00:00:00.000Z\",\"data\":{\"email_id\":\"em_01JEZ0K7Q8R6V3M2N1P0B9C8D7\",\"from\":\"Acme <hello@mail.acme.com>\",\"to\":[\"amira@example.com\"],\"subject\":\"Welcome to Acme\",\"tags\":[{\"name\":\"category\",\"value\":\"welcome\"}],\"broadcast_id\":null,\"created_at\":\"2025-12-02T23:59:58.000Z\",\"event\":{\"smtpResponse\":\"250 2.0.0 OK\",\"recipients\":[\"amira@example.com\"]}}}",
+      "headers": {
+        "webhook-id": "msg_2p5mVg4xYkT9cQ1sHn8LrA3e",
+        "webhook-timestamp": "1764720001",
+        "webhook-signature": "v1,XM3bsl4zLy3unUIF+ojSZe/w8EwwW+7bAvSN+x57yvg="
+      },
+      "now": 1764720000,
+      "expect": "invalid_signature"
+    },
+    {
+      "name": "missing webhook-signature",
+      "payload": "{\"type\":\"email.delivered\",\"created_at\":\"2025-12-03T00:00:00.000Z\",\"data\":{\"email_id\":\"em_01JEZ0K7Q8R6V3M2N1P0B9C8D7\",\"from\":\"Acme <hello@mail.acme.com>\",\"to\":[\"amira@example.com\"],\"subject\":\"Welcome to Acme\",\"tags\":[{\"name\":\"category\",\"value\":\"welcome\"}],\"broadcast_id\":null,\"created_at\":\"2025-12-02T23:59:58.000Z\",\"event\":{\"smtpResponse\":\"250 2.0.0 OK\",\"recipients\":[\"amira@example.com\"]}}}",
+      "headers": {
+        "webhook-id": "msg_2p5mVg4xYkT9cQ1sHn8LrA3e",
+        "webhook-timestamp": "1764720000"
+      },
+      "now": 1764720000,
+      "expect": "missing_headers"
+    }
+  ]
+}

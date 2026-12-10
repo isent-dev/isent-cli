@@ -1,0 +1,371 @@
+name: Live smoke
+
+# Sends one test-mode email and reads it back by id on the minimum supported runtime, either built from this
+# repository (`source: repo`) or verified and installed from its package registry (`source: registry`).
+# Preparation (installs/downloads/builds) runs in secret-free prepare-repo / prepare-registry; the fresh smoke job
+# runs ONLY actions/checkout and actions/download-artifact, verifies strict SHA-256 digests and commit/tag bindings,
+# and passes ISENT_API_KEY / ISENT_SMOKE_FROM only to the Send and read back step.
+
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "repo: built from this commit. registry: published package at version (after launch)."
+        type: choice
+        default: repo
+        options: [repo, registry]
+      version:
+        description: "registry only: exact version to install (1.0.0). Empty: version from this commit."
+        type: string
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check for an API key
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REPO: ${{ github.repository }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+          HAS_KEY: ${{ secrets.ISENT_API_KEY != '' }}
+          HAS_FROM: ${{ secrets.ISENT_SMOKE_FROM != '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$REPO" != "isent-dev/isent-cli" ] || [ "$REF" != "refs/heads/main" ]; then
+            echo "::error title=Live smoke refused::Live smoke runs only on isent-dev/isent-cli refs/heads/main (got $REPO $REF)."
+            exit 1
+          fi
+          if [ "$EVENT" = "schedule" ] && [ -z "$VISIBILITY" ]; then
+            VISIBILITY=$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility || echo unknown)
+          fi
+          if [ "$EVENT" = "schedule" ] && [ "$VISIBILITY" != "public" ] && [ "$(date -u +%u)" != "1" ]; then
+            echo "::notice title=Live smoke skipped::While private, scheduled smoke runs on Mondays (UTC) only."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$HAS_KEY" != "true" ] || [ "$HAS_FROM" != "true" ]; then
+            if [ "$EVENT" = "schedule" ]; then
+              echo "::notice::ISENT_API_KEY or ISENT_SMOKE_FROM not configured; skipping scheduled smoke."
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::ISENT_API_KEY and ISENT_SMOKE_FROM secrets are required for manual smoke runs."
+            exit 1
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
+  prepare-registry:
+    name: Verify registry artifact (CLI)
+    needs: check
+    if: github.ref == 'refs/heads/main' && needs.check.outputs.run == 'true' && inputs.source == 'registry'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      attestations: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          fetch-depth: "0"
+          persist-credentials: false
+      - name: Resolve and verify release tag ancestry and manifest from trusted main
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$INPUT_VERSION
+          if [ -z "$version" ]; then
+            version=$(jq -r .version package.json)
+          fi
+          node scripts/release/guard.mjs version semver "$version"
+          if [ "$version" = "0.0.0" ]; then
+            echo "::error::Package is at the 0.0.0 placeholder on this commit: pass the published version as the version input."
+            exit 1
+          fi
+          tag_ref="refs/tags/v$version"
+          tag_sha=$(git rev-parse --verify "$tag_ref^{commit}")
+          git show "$tag_sha:.release-please-manifest.json" > "$RUNNER_TEMP/tag-manifest.json"
+          node scripts/release/guard.mjs release-tag cli "$tag_ref" "$tag_sha" --manifest "$RUNNER_TEMP/tag-manifest.json"
+          node scripts/release/guard.mjs cli-tag "$version" "$tag_ref" "$tag_sha"
+          node scripts/release/cli-release.mjs verify --version "$version" --verify-attestations --source-sha "$tag_sha"
+          mkdir -p "$RUNNER_TEMP/smoke-bundle"
+          jq -n --arg v "$version" --arg ref "$tag_ref" --arg sha "$tag_sha"             '{source: "registry", version: $v, tagRef: $ref, tagSha: $sha}' > "$RUNNER_TEMP/smoke-bundle/meta.json"
+          printf 'VERSION=%s\nTAG_REF=%s\nTAG_SHA=%s\n' "$version" "$tag_ref" "$tag_sha" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Verify npm provenance and attested CLI release binary in isolated job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag_ref="$TAG_REF"
+          tag_sha="$TAG_SHA"
+          tgz="$RUNNER_TEMP/smoke-bundle/isent-cli-$VERSION.tgz"
+          node "$GITHUB_WORKSPACE/scripts/release/registry.mjs" npm --name isent-cli --version "$VERSION" --dir . --ref "$tag_ref" --out-tgz "$tgz" --require-published
+          tgz_sha=$(sha256sum "$tgz" | awk '{print $1}')
+          mkdir -p "$RUNNER_TEMP/cli-npm-prep/node_modules/isent-cli" "$RUNNER_TEMP/cli-npm-prep/node_modules/isent" "$RUNNER_TEMP/cli-npm-prep/node_modules/.bin"
+          tar -xzf "$tgz" --strip-components=1 -C "$RUNNER_TEMP/cli-npm-prep/node_modules/isent-cli"
+          test "$(jq -r .version "$RUNNER_TEMP/cli-npm-prep/node_modules/isent-cli/package.json")" = "$VERSION"
+          jq -e '((.dependencies // {}) | keys) == ["isent"]' "$RUNNER_TEMP/cli-npm-prep/node_modules/isent-cli/package.json" >/dev/null
+          # Resolve exact locked isent SDK version from the CLI release tag's committed bun.lock, never floating npm ranges.
+          isent_ver=$(git show "$tag_sha:bun.lock" | node -e '
+            const fs = require("node:fs");
+            const text = fs.readFileSync(0, "utf8");
+            const m = text.match(/"isent"\s*:\s*\[\s*"isent@([^"]+)"/);
+            if (!m) { console.error("Missing locked isent entry in bun.lock"); process.exit(1); }
+            process.stdout.write(m[1]);
+          ')
+          node "$GITHUB_WORKSPACE/scripts/release/guard.mjs" version semver "$isent_ver"
+          # Cryptographically verify isent@<ver> npm provenance (npm audit signatures + SLSA signing workflow + GitHub tag SHA) against isent-dev/isent-node.
+          node "$GITHUB_WORKSPACE/scripts/release/registry.mjs" npm --repo isent-dev/isent-node --name isent --version "$isent_ver" --out-tgz "$RUNNER_TEMP/isent-$isent_ver.tgz" --require-published
+          tar -xzf "$RUNNER_TEMP/isent-$isent_ver.tgz" --strip-components=1 -C "$RUNNER_TEMP/cli-npm-prep/node_modules/isent"
+          test "$(jq -r .version "$RUNNER_TEMP/cli-npm-prep/node_modules/isent/package.json")" = "$isent_ver"
+          jq -e '((.dependencies // {}) | length) == 0' "$RUNNER_TEMP/cli-npm-prep/node_modules/isent/package.json" >/dev/null
+          chmod +x "$RUNNER_TEMP/cli-npm-prep/node_modules/isent-cli/dist/cli.js"
+          ln -s ../isent-cli/dist/cli.js "$RUNNER_TEMP/cli-npm-prep/node_modules/.bin/isent"
+          tar -C "$RUNNER_TEMP/cli-npm-prep" -czf "$RUNNER_TEMP/smoke-bundle/cli-npm-bundle.tar.gz" node_modules
+          cli_npm_bundle_sha=$(sha256sum "$RUNNER_TEMP/smoke-bundle/cli-npm-bundle.tar.gz" | awk '{print $1}')
+
+          dir="$RUNNER_TEMP/cli-prep-bin"
+          archive="isent-$VERSION-linux-x64.tar.gz"
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --pattern SHA256SUMS --dir "$dir"
+          (cd "$dir" && grep -F "  $archive" SHA256SUMS | sha256sum --check --strict)
+          sums_sha=$(sha256sum "$dir/SHA256SUMS" | awk '{print $1}')
+          gh attestation verify "$dir/SHA256SUMS" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-cli.yml" --source-digest "$tag_sha" --source-ref "$tag_ref" --deny-self-hosted-runners --format json \
+            | jq -e --arg name "SHA256SUMS" --arg sha "$sums_sha" 'any(.[]; any(.verificationResult.statement.subject[]?; .name == $name and ((.digest.sha256 // "" | ascii_downcase) == ($sha | ascii_downcase))))' >/dev/null
+          archive_expected_sha=$(sha256sum "$dir/$archive" | awk '{print $1}')
+          gh attestation verify "$dir/$archive" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-cli.yml" --source-digest "$tag_sha" --source-ref "$tag_ref" --deny-self-hosted-runners --format json \
+            | jq -e --arg name "$archive" --arg sha "$archive_expected_sha" 'any(.[]; any(.verificationResult.statement.subject[]?; .name == $name and ((.digest.sha256 // "" | ascii_downcase) == ($sha | ascii_downcase))))' >/dev/null
+          cp "$dir/$archive" "$RUNNER_TEMP/smoke-bundle/$archive"
+          node_path=$(command -v node)
+          cp "$node_path" "$RUNNER_TEMP/smoke-bundle/node"
+          chmod 0755 "$RUNNER_TEMP/smoke-bundle/node"
+          node_sha=$(sha256sum "$RUNNER_TEMP/smoke-bundle/node" | awk '{print $1}')
+          jq --arg tgz "$tgz_sha" --arg npmBundle "$cli_npm_bundle_sha" --arg bin "$archive_expected_sha" --arg nsha "$node_sha" \
+            '.cliTgzSha256 = $tgz | .cliNpmBundleSha256 = $npmBundle | .cliArchiveSha256 = $bin | .nodeBinSha256 = $nsha | .nodeMajor = 24' \
+            "$RUNNER_TEMP/smoke-bundle/meta.json" > "$RUNNER_TEMP/smoke-bundle/meta.tmp"
+          mv "$RUNNER_TEMP/smoke-bundle/meta.tmp" "$RUNNER_TEMP/smoke-bundle/meta.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-registry-bundle
+          path: ${{ runner.temp }}/smoke-bundle
+          retention-days: 1
+          if-no-files-found: error
+
+  prepare-repo:
+    name: Prepare locked repo runtime (CLI)
+    needs: check
+    if: github.ref == 'refs/heads/main' && needs.check.outputs.run == 'true' && inputs.source != 'registry'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          fetch-depth: "1"
+          persist-credentials: false
+      - name: Initialize repo smoke bundle metadata
+        run: |
+          mkdir -p "$RUNNER_TEMP/smoke-bundle"
+          head_sha=$(git rev-parse --verify HEAD)
+          if [ -z "${GITHUB_SHA:-}" ] || [ "$head_sha" != "$GITHUB_SHA" ]; then
+            echo "::error::Checked-out refs/heads/main ($head_sha) does not match triggering commit (${GITHUB_SHA:-unset})."
+            exit 1
+          fi
+          jq -n --arg sha "$head_sha" '{source: "repo", headSha: $sha}' > "$RUNNER_TEMP/smoke-bundle/meta.json"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Build locked CLI bundle in isolated job
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          bun run build
+          tar -C "$GITHUB_WORKSPACE" -czf "$RUNNER_TEMP/smoke-bundle/cli-repo-dist.tar.gz" dist node_modules/isent
+          dist_sha=$(sha256sum "$RUNNER_TEMP/smoke-bundle/cli-repo-dist.tar.gz" | awk '{print $1}')
+          jq --arg sha "$dist_sha" '.cliRepoDistSha256 = $sha' "$RUNNER_TEMP/smoke-bundle/meta.json" > "$RUNNER_TEMP/smoke-bundle/meta.tmp"
+          mv "$RUNNER_TEMP/smoke-bundle/meta.tmp" "$RUNNER_TEMP/smoke-bundle/meta.json"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20
+      - name: Bundle verified Node 20 runtime for consumer
+        run: |
+          node_path=$(command -v node)
+          cp "$node_path" "$RUNNER_TEMP/smoke-bundle/node"
+          chmod 0755 "$RUNNER_TEMP/smoke-bundle/node"
+          node_sha=$(sha256sum "$RUNNER_TEMP/smoke-bundle/node" | awk '{print $1}')
+          jq --arg nsha "$node_sha" '.nodeBinSha256 = $nsha | .nodeMajor = 20' "$RUNNER_TEMP/smoke-bundle/meta.json" > "$RUNNER_TEMP/smoke-bundle/meta.tmp"
+          mv "$RUNNER_TEMP/smoke-bundle/meta.tmp" "$RUNNER_TEMP/smoke-bundle/meta.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-repo-bundle
+          path: ${{ runner.temp }}/smoke-bundle
+          retention-days: 1
+          if-no-files-found: error
+
+  smoke:
+    name: Smoke (CLI, ${{ inputs.source || 'repo' }})
+    needs: [check, prepare-registry, prepare-repo]
+    if: >-
+      always() &&
+      !cancelled() &&
+      github.ref == 'refs/heads/main' &&
+      needs.check.result == 'success' &&
+      needs.check.outputs.run == 'true' &&
+      ((inputs.source == 'registry' && needs.prepare-registry.result == 'success') ||
+       (inputs.source != 'registry' && needs.prepare-repo.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      SOURCE: ${{ inputs.source || 'repo' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: ${{ (inputs.source == 'registry' && '0') || '1' }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: smoke-${{ inputs.source || 'repo' }}-bundle
+          path: ${{ runner.temp }}/smoke-bundle
+      - name: Verify checked-out harness commit matches triggering GITHUB_SHA
+        run: |
+          head_sha=$(git rev-parse --verify HEAD)
+          if [ -z "${GITHUB_SHA:-}" ] || [ "$head_sha" != "$GITHUB_SHA" ]; then
+            echo "::error::Checked-out harness HEAD ($head_sha) does not match triggering commit (${GITHUB_SHA:-unset})."
+            exit 1
+          fi
+      - if: env.SOURCE == 'repo'
+        name: Verify repo smoke bundle metadata
+        run: |
+          meta_sha=$(jq -r .headSha "$RUNNER_TEMP/smoke-bundle/meta.json")
+          if [ "$meta_sha" != "$GITHUB_SHA" ]; then
+            echo "::error::Repo smoke bundle ($meta_sha) does not match triggering commit (${GITHUB_SHA:-unset})."
+            exit 1
+          fi
+      - if: env.SOURCE == 'registry'
+        name: Verify registry smoke bundle metadata and tag binding
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version=$INPUT_VERSION
+          if [ -z "$version" ]; then
+            version=$(jq -r .version package.json)
+          fi
+          node scripts/release/guard.mjs version semver "$version"
+          expected_tag_ref="refs/tags/v$version"
+          meta_version=$(jq -r .version "$RUNNER_TEMP/smoke-bundle/meta.json")
+          tag_ref=$(jq -r .tagRef "$RUNNER_TEMP/smoke-bundle/meta.json")
+          tag_sha=$(jq -r .tagSha "$RUNNER_TEMP/smoke-bundle/meta.json")
+          resolved_tag_sha=$(git rev-parse --verify "$expected_tag_ref^{commit}")
+          if [ "$meta_version" != "$version" ] || [ "$tag_ref" != "$expected_tag_ref" ] || [ "$resolved_tag_sha" != "$tag_sha" ]; then
+            echo "::error::Verified registry metadata (version=$meta_version ref=$tag_ref sha=$tag_sha) does not match $expected_tag_ref ($version -> $resolved_tag_sha)."
+            exit 1
+          fi
+          printf 'VERSION=%s\nTAG_REF=%s\nTAG_SHA=%s\n' "$version" "$expected_tag_ref" "$tag_sha" >> "$GITHUB_ENV"
+      - if: env.SOURCE == 'repo'
+        name: Unpack verified CLI repo bundle and Node 20 runtime
+        run: |
+          expected_sha=$(jq -r .cliRepoDistSha256 "$RUNNER_TEMP/smoke-bundle/meta.json")
+          expected_node_sha=$(jq -r .nodeBinSha256 "$RUNNER_TEMP/smoke-bundle/meta.json")
+          expected_major=$(jq -r .nodeMajor "$RUNNER_TEMP/smoke-bundle/meta.json")
+          printf '%s  %s\n%s  %s\n' \
+            "$expected_sha" "$RUNNER_TEMP/smoke-bundle/cli-repo-dist.tar.gz" \
+            "$expected_node_sha" "$RUNNER_TEMP/smoke-bundle/node" > "$RUNNER_TEMP/cli-repo.sha256"
+          sha256sum --check --strict "$RUNNER_TEMP/cli-repo.sha256"
+          mkdir -p "$RUNNER_TEMP/node-bin"
+          cp "$RUNNER_TEMP/smoke-bundle/node" "$RUNNER_TEMP/node-bin/node"
+          chmod 0755 "$RUNNER_TEMP/node-bin/node"
+          "$RUNNER_TEMP/node-bin/node" -e 'if (Number(process.versions.node.split(".")[0]) !== Number(process.argv[1])) process.exit(1);' "$expected_major"
+          echo "$RUNNER_TEMP/node-bin" >> "$GITHUB_PATH"
+          tar -C "$GITHUB_WORKSPACE" -xzf "$RUNNER_TEMP/smoke-bundle/cli-repo-dist.tar.gz"
+      - if: env.SOURCE == 'registry'
+        name: Unpack verified npm CLI bundle, attested linux-x64 binary, and Node 24
+        run: |
+          archive="isent-$VERSION-linux-x64.tar.gz"
+          printf '%s  %s\n%s  %s\n%s  %s\n%s  %s\n' \
+            "$(jq -r .cliTgzSha256 "$RUNNER_TEMP/smoke-bundle/meta.json")" "$RUNNER_TEMP/smoke-bundle/isent-cli-$VERSION.tgz" \
+            "$(jq -r .cliNpmBundleSha256 "$RUNNER_TEMP/smoke-bundle/meta.json")" "$RUNNER_TEMP/smoke-bundle/cli-npm-bundle.tar.gz" \
+            "$(jq -r .cliArchiveSha256 "$RUNNER_TEMP/smoke-bundle/meta.json")" "$RUNNER_TEMP/smoke-bundle/$archive" \
+            "$(jq -r .nodeBinSha256 "$RUNNER_TEMP/smoke-bundle/meta.json")" "$RUNNER_TEMP/smoke-bundle/node" > "$RUNNER_TEMP/cli-bundle.sha256"
+          sha256sum --check --strict "$RUNNER_TEMP/cli-bundle.sha256"
+          mkdir -p "$RUNNER_TEMP/node-bin" "$RUNNER_TEMP/cli-npm" "$RUNNER_TEMP/cli-binary"
+          cp "$RUNNER_TEMP/smoke-bundle/node" "$RUNNER_TEMP/node-bin/node" && chmod 0755 "$RUNNER_TEMP/node-bin/node"
+          echo "$RUNNER_TEMP/node-bin" >> "$GITHUB_PATH"
+          tar -C "$RUNNER_TEMP/cli-npm" -xzf "$RUNNER_TEMP/smoke-bundle/cli-npm-bundle.tar.gz"
+          tar -xzf "$RUNNER_TEMP/smoke-bundle/$archive" -C "$RUNNER_TEMP/cli-binary"
+      - name: Send and read back (CLI)
+        env:
+          ISENT_API_KEY: ${{ secrets.ISENT_API_KEY }}
+          ISENT_SMOKE_FROM: ${{ secrets.ISENT_SMOKE_FROM }}
+          ISENT_SMOKE_TO: ${{ secrets.ISENT_SMOKE_TO }}
+        run: |
+          if [ "$SOURCE" = "registry" ]; then
+            ISENT_CLI_BIN="$RUNNER_TEMP/cli-npm/node_modules/.bin/isent" node scripts/smoke.mjs
+            ISENT_CLI_BIN="$RUNNER_TEMP/cli-binary/isent-$VERSION-linux-x64/isent" node scripts/smoke.mjs
+          else
+            node scripts/smoke.mjs
+          fi
+          echo "SMOKE_SENT=true" >> "$GITHUB_ENV"
+      - name: Check the program ran
+        run: |
+          if [ "${SMOKE_SENT:-}" != "true" ]; then
+            echo "::error title=Live smoke::No smoke program ran."
+            exit 1
+          fi
+
+  result:
+    name: Smoke result
+    needs: [check, prepare-registry, prepare-repo, smoke]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          CHECK: ${{ needs.check.result }}
+          PREPARE_REGISTRY: ${{ needs.prepare-registry.result }}
+          PREPARE_REPO: ${{ needs.prepare-repo.result }}
+          SOURCE: ${{ inputs.source || 'repo' }}
+          RUN: ${{ needs.check.outputs.run }}
+          SMOKE: ${{ needs.smoke.result }}
+        run: |
+          if [ "$CHECK" != "success" ]; then echo "::error title=Live smoke::The check job did not pass ($CHECK)."; exit 1; fi
+          if [ "$RUN" != "true" ]; then echo "Not due: no smoke job was started."; exit 0; fi
+          if [ "$SOURCE" = "registry" ] && [ "$PREPARE_REGISTRY" != "success" ]; then
+            echo "::error title=Live smoke::prepare-registry did not pass ($PREPARE_REGISTRY)."
+            exit 1
+          fi
+          if [ "$SOURCE" != "registry" ] && [ "$PREPARE_REPO" != "success" ]; then
+            echo "::error title=Live smoke::prepare-repo did not pass ($PREPARE_REPO)."
+            exit 1
+          fi
+          if [ "$SMOKE" != "success" ]; then echo "::error title=Live smoke::smoke did not pass ($SMOKE)."; exit 1; fi

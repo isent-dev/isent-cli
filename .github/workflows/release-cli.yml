@@ -1,0 +1,278 @@
+name: Release (CLI binaries)
+
+# Standalone `isent` binaries for a published isent-cli version: built by cli-binaries.yml on the protected release
+# tag v<version>, attested with actions/attest-build-provenance, attached to the GitHub release v<version>, verified
+# remotely, and rendered canonically into isent-dev/homebrew-tap Formula/isent.rb.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The isent-cli version, without a v (run on the tag v<version>)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the tag and the release
+    if: ${{ github.repository == 'isent-dev/isent-cli' && github.event.repository.visibility == 'public' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      attestations: read
+    outputs:
+      complete: ${{ steps.release.outputs.complete }}
+      sums_sha256: ${{ steps.release.outputs.sums_sha256 }}
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          sparse-checkout: |
+            scripts/release
+            homebrew
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch target release commit
+        run: git fetch --no-tags origin "$GITHUB_SHA"
+      - name: Run on v<version>, a commit of main matching npm provenance
+        run: node scripts/release/guard.mjs cli-tag "$VERSION" "$GITHUB_REF" "$GITHUB_SHA"
+      - name: Is v${{ inputs.version }} already complete and attested?
+        id: release
+        run: node scripts/release/cli-release.mjs release --version "$VERSION" --verify-attestations --source-sha "$GITHUB_SHA"
+
+  binaries:
+    name: Binaries
+    needs: check
+    if: needs.check.outputs.complete != 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cli-binaries.yml
+
+  github-release:
+    name: Attach to the GitHub release
+    needs: binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    outputs:
+      sums_sha256: ${{ steps.sums.outputs.sums_sha256 }}
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            scripts/release
+            homebrew
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.binaries.outputs.artifact }}
+          path: bin
+      - name: Check the archives
+        working-directory: bin
+        run: |
+          node "$GITHUB_WORKSPACE/scripts/release/cli-release.mjs" check-dir --version "$VERSION" --dir .
+          listed=$(awk '{ sub(/^\*/, "", $2); print $2 }' SHA256SUMS)
+          missing=
+          for file in isent-"$VERSION"-darwin-arm64.tar.gz isent-"$VERSION"-darwin-x64.tar.gz isent-"$VERSION"-linux-x64.tar.gz \
+            isent-"$VERSION"-linux-arm64.tar.gz isent-"$VERSION"-windows-x64.zip; do
+            case "
+          $listed
+          " in
+              *"
+          $file
+          "*) [ -f "$file" ] || missing="$missing $file" ;;
+              *) missing="$missing $file" ;;
+            esac
+          done
+          if [ -n "$missing" ]; then echo "::error title=CLI binaries incomplete::Missing from the build or its SHA256SUMS:$missing"; exit 1; fi
+          extra=
+          for present in * .[!.]* ..?*; do
+            [ -e "$present" ] || continue
+            case "$present" in
+              "isent-$VERSION-darwin-arm64.tar.gz"|"isent-$VERSION-darwin-x64.tar.gz"|"isent-$VERSION-linux-x64.tar.gz"|"isent-$VERSION-linux-arm64.tar.gz"|"isent-$VERSION-windows-x64.zip"|"SHA256SUMS") ;;
+              *) extra="$extra $present" ;;
+            esac
+          done
+          if [ -n "$extra" ]; then echo "::error title=Unexpected CLI artifact::Unexpected files in bin:$extra"; exit 1; fi
+          sha256sum --check --strict SHA256SUMS
+      - name: Record attested SHA256SUMS digest
+        id: sums
+        run: echo "sums_sha256=$(sha256sum bin/SHA256SUMS | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+      - name: Attest CLI archive checksums
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: bin/SHA256SUMS
+      - name: Attest SHA256SUMS manifest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: bin/SHA256SUMS
+      - name: Create or update the release v${{ inputs.version }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$VERSION"
+          notes="Standalone binaries of isent-cli $VERSION (npm: https://www.npmjs.com/package/isent-cli/v/$VERSION). Install with \`brew install isent-dev/tap/isent\` or \`npm install -g isent-cli\`. Verify a download with \`gh attestation verify <file> --repo $GITHUB_REPOSITORY\`."
+          set -- \
+            "bin/isent-$VERSION-darwin-arm64.tar.gz" \
+            "bin/isent-$VERSION-darwin-x64.tar.gz" \
+            "bin/isent-$VERSION-linux-x64.tar.gz" \
+            "bin/isent-$VERSION-linux-arm64.tar.gz" \
+            "bin/isent-$VERSION-windows-x64.zip" \
+            "bin/SHA256SUMS"
+          err_file="$RUNNER_TEMP/gh-release-lookup.err"
+          set +e
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > /dev/null 2> "$err_file"
+          lookup_rc=$?
+          set -e
+          if [ "$lookup_rc" -eq 0 ]; then
+            # Existing release (e.g. empty Release Please release): require exact tag SHA and zero pre-existing assets
+            # immediately before upload so rebuilt archives can never mix with or contradict existing release assets.
+            node "$GITHUB_WORKSPACE/scripts/release/cli-release.mjs" check-tag --version "$VERSION" --source-sha "$GITHUB_SHA" --verify-attestations
+            existing_count=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')
+            if [ "$existing_count" -ne 0 ]; then
+              echo "::error title=Release has pre-existing assets::Release $tag already has $existing_count asset(s); refusing to upload rebuilt archives into a non-empty release."
+              exit 1
+            fi
+            gh release upload "$tag" "$@" --repo "$GITHUB_REPOSITORY"
+          elif grep -q "HTTP 404" "$err_file"; then
+            node "$GITHUB_WORKSPACE/scripts/release/cli-release.mjs" check-tag --version "$VERSION" --source-sha "$GITHUB_SHA"
+            gh release create "$tag" "$@" --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "isent CLI $VERSION" --notes "$notes"
+          else
+            cat "$err_file" >&2
+            echo "::error title=GitHub API error::Could not inspect release $tag before upload."
+            exit 1
+          fi
+
+  verify-release:
+    name: Verify uploaded archives and attestations
+    needs: [check, github-release]
+    if: ${{ always() && !cancelled() && needs.check.result == 'success' && needs.check.outputs.complete != 'true' && needs.github-release.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      attestations: read
+    outputs:
+      sums_sha256: ${{ steps.release.outputs.sums_sha256 }}
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            scripts/release
+            homebrew
+          persist-credentials: false
+      - name: Verify all five remote archives, SHA256SUMS, and build attestations on v${{ inputs.version }}
+        id: release
+        env:
+          EXPECTED_SUMS_SHA256: ${{ needs.github-release.outputs.sums_sha256 }}
+        run: node scripts/release/cli-release.mjs release --version "$VERSION" --verify-attestations --source-sha "$GITHUB_SHA" --expected-sums-sha256 "$EXPECTED_SUMS_SHA256" --require-complete
+
+  homebrew:
+    name: Update the Homebrew tap
+    needs: [check, github-release, verify-release]
+    concurrency:
+      group: release-cli-homebrew-tap
+      cancel-in-progress: false
+    if: ${{ always() && !cancelled() && needs.check.result == 'success' && (needs.check.outputs.complete == 'true' || (needs.github-release.result == 'success' && needs.verify-release.result == 'success')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require HOMEBREW_TAP_TOKEN
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -n "$HOMEBREW_TAP_TOKEN" ]; then exit 0; fi
+          echo "::error title=Homebrew tap not updated::Set the HOMEBREW_TAP_TOKEN secret of the release environment (contents write on isent-dev/homebrew-tap), then re-run this workflow."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            scripts/release
+            homebrew
+          persist-credentials: false
+      - name: Download SHA256SUMS from v${{ inputs.version }}
+        run: gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --dir bin
+      - name: Fill in the formula (verifying SHA256SUMS matches the attested digest)
+        env:
+          EXPECTED_SUMS_SHA256: ${{ needs.check.outputs.complete == 'true' && needs.check.outputs.sums_sha256 || needs.verify-release.outputs.sums_sha256 }}
+        run: |
+          if [ -z "$EXPECTED_SUMS_SHA256" ]; then
+            echo "::error title=Missing attested SHA256SUMS digest::Refusing to render Formula/isent.rb without an attested SHA256SUMS digest."
+            exit 1
+          fi
+          formula="$RUNNER_TEMP/isent.rb"
+          node scripts/release/cli-release.mjs render --version "$VERSION" --sums bin/SHA256SUMS --expected-sums-sha256 "$EXPECTED_SUMS_SHA256" --out "$formula"
+          cat "$formula"
+      - name: Push Formula/isent.rb to isent-dev/homebrew-tap
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          askpass="$RUNNER_TEMP/git-askpass.sh"
+          cat <<'EOF' > "$askpass"
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf 'x-access-token\n' ;;
+            *) printf '%s\n' "$HOMEBREW_TAP_TOKEN" ;;
+          esac
+          EOF
+          chmod 700 "$askpass"
+          trap 'rm -f "$askpass"' EXIT
+          export GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0
+          git clone --depth 1 https://github.com/isent-dev/homebrew-tap.git "$RUNNER_TEMP/tap"
+          cd "$RUNNER_TEMP/tap"
+          node "$GITHUB_WORKSPACE/scripts/release/cli-release.mjs" tap-guard --version "$VERSION" --formula Formula/isent.rb
+          mkdir -p Formula
+          cp "$RUNNER_TEMP/isent.rb" Formula/isent.rb
+          git add Formula/isent.rb
+          if git diff --cached --quiet; then echo "Formula/isent.rb is already at $VERSION"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "isent $VERSION"
+          git push origin HEAD
+
+  verify:
+    name: Verify the release and the formula
+    needs: [check, github-release, verify-release, homebrew]
+    if: ${{ always() && !cancelled() && needs.check.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      attestations: read
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            scripts/release
+            homebrew
+          persist-credentials: false
+      - name: Check v${{ inputs.version }} and Formula/isent.rb
+        run: node scripts/release/cli-release.mjs verify --version "$VERSION" --verify-attestations --source-sha "$GITHUB_SHA"

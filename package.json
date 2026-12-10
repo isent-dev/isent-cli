@@ -1,0 +1,68 @@
+{
+  "name": "isent-cli",
+  "version": "0.0.0",
+  "description": "The isent command line: send email, manage domains, keys, webhooks and contacts, and forward webhooks to localhost.",
+  "license": "MIT",
+  "homepage": "https://isent.dev/docs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/isent-dev/isent-cli.git"
+  },
+  "bugs": "https://github.com/isent-dev/isent-cli/issues",
+  "keywords": [
+    "isent",
+    "email",
+    "cli",
+    "transactional email",
+    "webhooks",
+    "mcp"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "isent": "./dist/cli.js"
+  },
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "build:binaries": "bun scripts/binaries.ts",
+    "test": "vitest run --testTimeout=120000",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "smoke": "node scripts/smoke.mjs",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test",
+    "check:package": "publint && attw --pack . --profile esm-only && bun scripts/check-pack.ts",
+    "lint": "biome check .",
+    "format": "biome check --write ."
+  },
+  "dependencies": {
+    "isent": "^1.0.0"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.5",
+    "@types/node": "26.6.11",
+    "publint": "0.3.25",
+    "tsdown": "0.23.8",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2",
+    "@biomejs/biome": "2.6.9",
+    "@stoplight/prism-cli": "5.16.0"
+  },
+  "packageManager": "bun@1.4.4"
+}

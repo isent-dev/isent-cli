@@ -1,0 +1,50 @@
+# Homebrew formula for the isent CLI, for the isent-dev/homebrew-tap repository (Formula/isent.rb).
+#
+# The release job fills the placeholders from the cli-binaries artifacts:
+#   {{VERSION}}                 the version, without a v (0.1.0)
+#   {{SHA256_DARWIN_ARM64}}     ... from dist/bin/SHA256SUMS, one per archive
+#   {{SHA256_DARWIN_X64}}
+#   {{SHA256_LINUX_ARM64}}
+#   {{SHA256_LINUX_X64}}
+# The archives are attached to the GitHub release v{{VERSION}} of isent-dev/isent-cli.
+class Isent < Formula
+  desc "Command-line interface for the isent email API"
+  homepage "https://isent.dev/docs"
+  version "{{VERSION}}"
+  license "MIT"
+
+  base = "https://github.com/isent-dev/isent-cli/releases/download/v{{VERSION}}"
+
+  on_macos do
+    on_arm do
+      url "#{base}/isent-{{VERSION}}-darwin-arm64.tar.gz"
+      sha256 "{{SHA256_DARWIN_ARM64}}"
+    end
+    on_intel do
+      url "#{base}/isent-{{VERSION}}-darwin-x64.tar.gz"
+      sha256 "{{SHA256_DARWIN_X64}}"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "#{base}/isent-{{VERSION}}-linux-arm64.tar.gz"
+      sha256 "{{SHA256_LINUX_ARM64}}"
+    end
+    on_intel do
+      url "#{base}/isent-{{VERSION}}-linux-x64.tar.gz"
+      sha256 "{{SHA256_LINUX_X64}}"
+    end
+  end
+
+  def install
+    bin.install "isent"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/isent --version")
+    # Without a key, commands that need one exit 3.
+    output = shell_output("ISENT_CONFIG_DIR=#{testpath} ISENT_CREDENTIAL_STORE=file #{bin}/isent emails list 2>&1", 3)
+    assert_match "Not logged in", output
+  end
+end

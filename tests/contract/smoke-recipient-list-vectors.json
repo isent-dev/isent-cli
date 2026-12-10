@@ -1,0 +1,77 @@
+[
+  {
+    "recipients": ["Smoke <smoke@example.com>", "other@example.com"],
+    "to": "smoke@example.com",
+    "expected": true
+  },
+  {
+    "recipients": ["other@example.com", "Smoke <smoke@example.com>"],
+    "to": "Smoke <SMOKE@example.com>",
+    "expected": true
+  },
+  {
+    "recipients": ["smoke@example.com", "invalid"],
+    "to": "smoke@example.com",
+    "expected": false
+  },
+  {
+    "recipients": ["invalid", "smoke@example.com"],
+    "to": "smoke@example.com",
+    "expected": false
+  },
+  {
+    "recipients": ["smoke@example.com", ""],
+    "to": "smoke@example.com",
+    "expected": false
+  },
+  {
+    "recipients": ["", "smoke@example.com"],
+    "to": "smoke@example.com",
+    "expected": false
+  },
+  {
+    "recipients": ["smoke@example.com, extra@example.com", "smoke@example.com"],
+    "to": "smoke@example.com",
+    "expected": false
+  },
+  {
+    "recipients": ["smoke@example.com", "smoke@example.com, extra@example.com"],
+    "to": "smoke@example.com",
+    "expected": false
+  },
+  {
+    "recipients": ["other@example.com"],
+    "to": "smoke@example.com",
+    "expected": false
+  },
+  {
+    "recipients": [],
+    "to": "smoke@example.com",
+    "expected": false
+  },
+  {
+    "recipients": ["smoke@example.com"],
+    "to": "invalid",
+    "expected": false
+  },
+  {
+    "recipients": ["smoke@example.com", ". <other@example.com>"],
+    "to": "smoke@example.com",
+    "expected": false
+  },
+  {
+    "recipients": [". <other@example.com>", "smoke@example.com"],
+    "to": "smoke@example.com",
+    "expected": false
+  },
+  {
+    "recipients": ["smoke@example.com", "\"nonascii\u00e9\"@example.com"],
+    "to": "smoke@example.com",
+    "expected": false
+  },
+  {
+    "recipients": ["\"nonascii\u00e9\"@example.com", "smoke@example.com"],
+    "to": "smoke@example.com",
+    "expected": false
+  }
+]

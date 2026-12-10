@@ -1,0 +1,1373 @@
+{
+  "$comment": "Language-neutral contract scenarios, run by every SDK against a Prism mock of openapi/isent.openapi.json. See README.md for the format.",
+  "scenarios": [
+    {
+      "name": "emails.send: sends an email with a generated Idempotency-Key and surfaces the replay header",
+      "operation": "emails.send",
+      "body": {
+        "from": "Acme <hello@mail.acme.com>",
+        "to": ["amira@example.com"],
+        "subject": "Welcome",
+        "html": "<p>Hi</p>",
+        "reply_to": ["support@acme.com"],
+        "tags": [
+          {
+            "name": "category",
+            "value": "welcome"
+          }
+        ]
+      },
+      "expect": {
+        "status": 200,
+        "data_keys": ["id"],
+        "request_headers": {
+          "idempotency-key": "$present",
+          "authorization": "$present",
+          "content-type": "application/json"
+        },
+        "request_body": {
+          "from": "Acme <hello@mail.acme.com>",
+          "to": ["amira@example.com"],
+          "subject": "Welcome",
+          "html": "<p>Hi</p>",
+          "reply_to": ["support@acme.com"],
+          "tags": [
+            {
+              "name": "category",
+              "value": "welcome"
+            }
+          ]
+        },
+        "response_headers": {
+          "idempotent-replayed": "true",
+          "ratelimit-limit": "$present"
+        }
+      }
+    },
+    {
+      "name": "emails.send: a caller's Idempotency-Key is sent as given",
+      "operation": "emails.send",
+      "body": {
+        "from": "Acme <hello@mail.acme.com>",
+        "to": ["amira@example.com"],
+        "subject": "Welcome",
+        "html": "<p>Hi</p>"
+      },
+      "options": {
+        "idempotency_key": "order-42-welcome"
+      },
+      "expect": {
+        "status": 200,
+        "request_headers": {
+          "idempotency-key": "order-42-welcome"
+        }
+      }
+    },
+    {
+      "name": "emails.send: template variables and custom headers keep their keys",
+      "operation": "emails.send",
+      "body": {
+        "to": ["amira@example.com"],
+        "headers": {
+          "X-Entity-Ref-ID": "42"
+        },
+        "template": {
+          "id": "welcome",
+          "variables": {
+            "first_name": "Amira",
+            "orderTotal": 12
+          }
+        }
+      },
+      "keep": ["headers", "template.variables"],
+      "expect": {
+        "status": 200,
+        "request_body": {
+          "to": ["amira@example.com"],
+          "headers": {
+            "X-Entity-Ref-ID": "42"
+          },
+          "template": {
+            "id": "welcome",
+            "variables": {
+              "first_name": "Amira",
+              "orderTotal": 12
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "emails.send: attachments are sent as base64 content",
+      "operation": "emails.send",
+      "body": {
+        "from": "Acme <hello@mail.acme.com>",
+        "to": ["amira@example.com"],
+        "subject": "Welcome",
+        "html": "<p>Hi</p>",
+        "attachments": [
+          {
+            "filename": "hello.txt",
+            "content": "aGVsbG8=",
+            "content_type": "text/plain"
+          }
+        ]
+      },
+      "expect": {
+        "status": 200,
+        "request_body": {
+          "from": "Acme <hello@mail.acme.com>",
+          "to": ["amira@example.com"],
+          "subject": "Welcome",
+          "html": "<p>Hi</p>",
+          "attachments": [
+            {
+              "filename": "hello.txt",
+              "content": "aGVsbG8=",
+              "content_type": "text/plain"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "emails.batch: sends two emails with one Idempotency-Key",
+      "operation": "emails.batch",
+      "body": [
+        {
+          "from": "Acme <hello@mail.acme.com>",
+          "to": ["amira@example.com"],
+          "subject": "Welcome",
+          "html": "<p>Hi</p>"
+        },
+        {
+          "from": "Acme <hello@mail.acme.com>",
+          "to": ["zoe@example.com"],
+          "subject": "Welcome",
+          "text": "Hi"
+        }
+      ],
+      "expect": {
+        "status": 200,
+        "data_keys": ["data"],
+        "request_headers": {
+          "idempotency-key": "$present"
+        }
+      }
+    },
+    {
+      "name": "events.send: the payload keeps its keys",
+      "operation": "events.send",
+      "body": {
+        "event": "order.paid",
+        "email": "amira@example.com",
+        "payload": {
+          "order_id": "o_1",
+          "lineItems": [
+            {
+              "sku_code": "a"
+            }
+          ]
+        }
+      },
+      "keep": ["payload"],
+      "expect": {
+        "status": 202,
+        "data_keys": ["object", "event", "contact_id", "runs"],
+        "request_headers": {
+          "idempotency-key": "$present"
+        },
+        "request_body": {
+          "event": "order.paid",
+          "email": "amira@example.com",
+          "payload": {
+            "order_id": "o_1",
+            "lineItems": [
+              {
+                "sku_code": "a"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "contacts.create: properties keep their keys",
+      "operation": "contacts.create",
+      "body": {
+        "email": "amira@example.com",
+        "first_name": "Amira",
+        "properties": {
+          "plan_tier": "pro",
+          "signupSource": "ads"
+        }
+      },
+      "keep": ["properties"],
+      "expect": {
+        "status": 201,
+        "data_keys": ["object", "id", "email", "first_name", "properties"],
+        "request_headers": {
+          "idempotency-key": "$absent"
+        },
+        "request_body": {
+          "email": "amira@example.com",
+          "first_name": "Amira",
+          "properties": {
+            "plan_tier": "pro",
+            "signupSource": "ads"
+          }
+        }
+      }
+    },
+    {
+      "name": "emails.send: a 400 answer becomes an error with that status",
+      "operation": "emails.send",
+      "body": {
+        "from": "Acme <hello@mail.acme.com>",
+        "to": ["amira@example.com"],
+        "subject": "Welcome",
+        "html": "<p>Hi</p>"
+      },
+      "options": {
+        "max_retries": 2,
+        "headers": {
+          "Prefer": "code=400"
+        }
+      },
+      "expect": {
+        "status": 400,
+        "error": {
+          "name": "$api_error",
+          "status_code": 400
+        },
+        "attempts": 1
+      }
+    },
+    {
+      "name": "domains.list: a 401 answer becomes an error with that status",
+      "operation": "domains.list",
+      "options": {
+        "max_retries": 2,
+        "headers": {
+          "Prefer": "code=401"
+        }
+      },
+      "expect": {
+        "status": 401,
+        "error": {
+          "name": "$api_error",
+          "status_code": 401
+        },
+        "attempts": 1
+      }
+    },
+    {
+      "name": "domains.list: a 403 answer becomes an error with that status",
+      "operation": "domains.list",
+      "options": {
+        "max_retries": 2,
+        "headers": {
+          "Prefer": "code=403"
+        }
+      },
+      "expect": {
+        "status": 403,
+        "error": {
+          "name": "$api_error",
+          "status_code": 403
+        },
+        "attempts": 1
+      }
+    },
+    {
+      "name": "domains.get: a 404 answer becomes an error with that status",
+      "operation": "domains.get",
+      "path": {
+        "id": "dom_missing"
+      },
+      "options": {
+        "max_retries": 2,
+        "headers": {
+          "Prefer": "code=404"
+        }
+      },
+      "expect": {
+        "status": 404,
+        "error": {
+          "name": "$api_error",
+          "status_code": 404
+        },
+        "attempts": 1
+      }
+    },
+    {
+      "name": "broadcasts.cancel: a 409 answer becomes an error with that status",
+      "operation": "broadcasts.cancel",
+      "path": {
+        "id": "bc_1"
+      },
+      "options": {
+        "max_retries": 2,
+        "headers": {
+          "Prefer": "code=409"
+        }
+      },
+      "expect": {
+        "status": 409,
+        "error": {
+          "name": "$api_error",
+          "status_code": 409
+        },
+        "attempts": 1
+      }
+    },
+    {
+      "name": "events.send: a 413 answer becomes an error with that status",
+      "operation": "events.send",
+      "body": {
+        "event": "big.event",
+        "email": "amira@example.com"
+      },
+      "options": {
+        "max_retries": 2,
+        "headers": {
+          "Prefer": "code=413"
+        }
+      },
+      "expect": {
+        "status": 413,
+        "error": {
+          "name": "$api_error",
+          "status_code": 413
+        },
+        "attempts": 1
+      }
+    },
+    {
+      "name": "contacts.create: a 422 answer becomes an error with that status",
+      "operation": "contacts.create",
+      "body": {
+        "email": "amira@example.com"
+      },
+      "options": {
+        "max_retries": 2,
+        "headers": {
+          "Prefer": "code=422"
+        }
+      },
+      "expect": {
+        "status": 422,
+        "error": {
+          "name": "$api_error",
+          "status_code": 422
+        },
+        "attempts": 1
+      }
+    },
+    {
+      "name": "domains.list: 429 is retried after retry-after, up to max_retries, then reported",
+      "operation": "domains.list",
+      "options": {
+        "max_retries": 2,
+        "headers": {
+          "Prefer": "code=429"
+        }
+      },
+      "expect": {
+        "status": 429,
+        "error": {
+          "name": "$api_error",
+          "status_code": 429
+        },
+        "attempts": 3,
+        "response_headers": {
+          "retry-after": "$present"
+        }
+      }
+    },
+    {
+      "name": "emails.send: 429 is retried too, because the request carries an Idempotency-Key",
+      "operation": "emails.send",
+      "body": {
+        "from": "Acme <hello@mail.acme.com>",
+        "to": ["amira@example.com"],
+        "subject": "Welcome",
+        "html": "<p>Hi</p>"
+      },
+      "options": {
+        "max_retries": 1,
+        "headers": {
+          "Prefer": "code=429"
+        }
+      },
+      "expect": {
+        "status": 429,
+        "error": {
+          "name": "$api_error",
+          "status_code": 429
+        },
+        "attempts": 2
+      }
+    },
+    {
+      "name": "domains.create: 429 is not retried without an Idempotency-Key",
+      "operation": "domains.create",
+      "body": {
+        "name": "mail.acme.com"
+      },
+      "options": {
+        "max_retries": 2,
+        "headers": {
+          "Prefer": "code=429"
+        }
+      },
+      "expect": {
+        "status": 429,
+        "error": {
+          "name": "$api_error",
+          "status_code": 429
+        },
+        "attempts": 1
+      }
+    },
+    {
+      "name": "emails.list: a limit outside 1..100 is rejected by the contract",
+      "operation": "emails.list",
+      "query": {
+        "limit": 101
+      },
+      "expect": {
+        "status": 422,
+        "error": {
+          "name": "$api_error",
+          "status_code": 422
+        },
+        "attempts": 1
+      }
+    },
+    {
+      "name": "emails.list: auto-pagination asks for the next page after the last id",
+      "operation": "emails.list",
+      "query": {
+        "limit": 2
+      },
+      "paginate": {
+        "pages": 2
+      },
+      "expect": {
+        "status": 200,
+        "attempts": 2
+      }
+    },
+    {
+      "name": "contacts.list: auto-pagination asks for the next page after the last id",
+      "operation": "contacts.list",
+      "query": {
+        "limit": 2
+      },
+      "paginate": {
+        "pages": 2
+      },
+      "expect": {
+        "status": 200,
+        "attempts": 2
+      }
+    },
+    {
+      "name": "broadcasts.list: auto-pagination asks for the next page after the last id",
+      "operation": "broadcasts.list",
+      "query": {
+        "limit": 2
+      },
+      "paginate": {
+        "pages": 2
+      },
+      "expect": {
+        "status": 200,
+        "attempts": 2
+      }
+    },
+    {
+      "name": "suppressions.list: auto-pagination asks for the next page after the last id",
+      "operation": "suppressions.list",
+      "query": {
+        "limit": 2
+      },
+      "paginate": {
+        "pages": 2
+      },
+      "expect": {
+        "status": 200,
+        "attempts": 2
+      }
+    },
+    {
+      "name": "webhooks.deliveries.list: auto-pagination asks for the next page after the last id",
+      "operation": "webhooks.deliveries.list",
+      "path": {
+        "id": "wh_1"
+      },
+      "query": {
+        "limit": 2
+      },
+      "paginate": {
+        "pages": 2
+      },
+      "expect": {
+        "status": 200,
+        "attempts": 2
+      }
+    },
+    {
+      "name": "emails.get: a valid request is accepted",
+      "operation": "emails.get",
+      "path": {
+        "id": "em_1"
+      },
+      "expect": {
+        "status": 200,
+        "data_keys": ["object", "id", "events", "reply_to"]
+      }
+    },
+    {
+      "name": "emails.update: a valid request is accepted",
+      "operation": "emails.update",
+      "path": {
+        "id": "em_1"
+      },
+      "body": {
+        "scheduled_at": "2030-01-01T09:00:00.000Z"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "emails.cancel: a valid request is accepted",
+      "operation": "emails.cancel",
+      "path": {
+        "id": "em_1"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "domains.create: a valid request is accepted",
+      "operation": "domains.create",
+      "body": {
+        "name": "mail.acme.com",
+        "return_path": "send",
+        "open_tracking": true,
+        "tls": "opportunistic"
+      },
+      "expect": {
+        "status": 201
+      }
+    },
+    {
+      "name": "domains.get: a valid request is accepted",
+      "operation": "domains.get",
+      "path": {
+        "id": "dom_1"
+      },
+      "expect": {
+        "status": 200,
+        "data_keys": ["object", "id", "records", "open_tracking"]
+      }
+    },
+    {
+      "name": "domains.verify: a valid request is accepted",
+      "operation": "domains.verify",
+      "path": {
+        "id": "dom_1"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "domains.update: a valid request is accepted",
+      "operation": "domains.update",
+      "path": {
+        "id": "dom_1"
+      },
+      "body": {
+        "click_tracking": true,
+        "tls": "enforced"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "domains.delete: a valid request is accepted",
+      "operation": "domains.delete",
+      "path": {
+        "id": "dom_1"
+      },
+      "expect": {
+        "status": 200,
+        "data_keys": ["object", "id", "deleted"]
+      }
+    },
+    {
+      "name": "apiKeys.list: a valid request is accepted",
+      "operation": "apiKeys.list",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "apiKeys.create: a valid request is accepted",
+      "operation": "apiKeys.create",
+      "body": {
+        "name": "CI",
+        "permission": "sending_access"
+      },
+      "expect": {
+        "status": 201,
+        "data_keys": ["token", "token_prefix"]
+      }
+    },
+    {
+      "name": "apiKeys.delete: a valid request is accepted",
+      "operation": "apiKeys.delete",
+      "path": {
+        "id": "key_1"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "contacts.get: a valid request is accepted",
+      "operation": "contacts.get",
+      "path": {
+        "id": "amira@example.com"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "contacts.update: a valid request is accepted",
+      "operation": "contacts.update",
+      "path": {
+        "id": "con_1"
+      },
+      "body": {
+        "last_name": null,
+        "unsubscribed": true
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "contacts.delete: a valid request is accepted",
+      "operation": "contacts.delete",
+      "path": {
+        "id": "con_1"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "contacts.topics.list: a valid request is accepted",
+      "operation": "contacts.topics.list",
+      "path": {
+        "id": "con_1"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "contacts.topics.update: a valid request is accepted",
+      "operation": "contacts.topics.update",
+      "path": {
+        "id": "con_1"
+      },
+      "body": [
+        {
+          "id": "top_1",
+          "subscribed": false
+        }
+      ],
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "segments.list: a valid request is accepted",
+      "operation": "segments.list",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "segments.create: a valid request is accepted",
+      "operation": "segments.create",
+      "body": {
+        "name": "VIP"
+      },
+      "expect": {
+        "status": 201
+      }
+    },
+    {
+      "name": "segments.get: a valid request is accepted",
+      "operation": "segments.get",
+      "path": {
+        "id": "seg_1"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "segments.update: a valid request is accepted",
+      "operation": "segments.update",
+      "path": {
+        "id": "seg_1"
+      },
+      "body": {
+        "name": "VIPs"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "segments.delete: a valid request is accepted",
+      "operation": "segments.delete",
+      "path": {
+        "id": "seg_1"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "segments.contacts.add: a valid request is accepted",
+      "operation": "segments.contacts.add",
+      "path": {
+        "id": "seg_1"
+      },
+      "body": {
+        "contact_ids": ["con_1"],
+        "emails": ["zoe@example.com"]
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "segments.contacts.remove: a valid request is accepted",
+      "operation": "segments.contacts.remove",
+      "path": {
+        "id": "seg_1",
+        "contactId": "con_1"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "topics.list: a valid request is accepted",
+      "operation": "topics.list",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "topics.create: a valid request is accepted",
+      "operation": "topics.create",
+      "body": {
+        "name": "Product news",
+        "default_subscription": "opt_out",
+        "visibility": "public"
+      },
+      "expect": {
+        "status": 201
+      }
+    },
+    {
+      "name": "topics.get: a valid request is accepted",
+      "operation": "topics.get",
+      "path": {
+        "id": "top_1"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "topics.update: a valid request is accepted",
+      "operation": "topics.update",
+      "path": {
+        "id": "top_1"
+      },
+      "body": {
+        "description": null
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "topics.delete: a valid request is accepted",
+      "operation": "topics.delete",
+      "path": {
+        "id": "top_1"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "broadcasts.create: a valid request is accepted",
+      "operation": "broadcasts.create",
+      "body": {
+        "name": "Launch",
+        "segment_id": "seg_1",
+        "subject": "We launched",
+        "html": "<p>Hi {{first_name}}</p>"
+      },
+      "expect": {
+        "status": 201
+      }
+    },
+    {
+      "name": "broadcasts.get: a valid request is accepted",
+      "operation": "broadcasts.get",
+      "path": {
+        "id": "bc_1"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "broadcasts.update: a valid request is accepted",
+      "operation": "broadcasts.update",
+      "path": {
+        "id": "bc_1"
+      },
+      "body": {
+        "preview_text": "Big news",
+        "topic_id": null
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "broadcasts.send: a valid request is accepted",
+      "operation": "broadcasts.send",
+      "path": {
+        "id": "bc_1"
+      },
+      "body": {
+        "scheduled_at": "in 1 hour"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "broadcasts.cancel: a valid request is accepted",
+      "operation": "broadcasts.cancel",
+      "path": {
+        "id": "bc_1"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "broadcasts.delete: a valid request is accepted",
+      "operation": "broadcasts.delete",
+      "path": {
+        "id": "bc_1"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "templates.list: a valid request is accepted",
+      "operation": "templates.list",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "templates.create: a valid request is accepted",
+      "operation": "templates.create",
+      "body": {
+        "name": "Welcome",
+        "alias": "welcome",
+        "subject": "Hi {{first_name}}",
+        "html": "<p>Hi</p>",
+        "variables": [
+          {
+            "key": "first_name",
+            "type": "string",
+            "fallback": "there"
+          }
+        ]
+      },
+      "expect": {
+        "status": 201
+      }
+    },
+    {
+      "name": "templates.get: a valid request is accepted",
+      "operation": "templates.get",
+      "path": {
+        "id": "welcome"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "templates.update: a valid request is accepted",
+      "operation": "templates.update",
+      "path": {
+        "id": "welcome"
+      },
+      "body": {
+        "reply_to": null,
+        "text": "Hi"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "templates.publish: a valid request is accepted",
+      "operation": "templates.publish",
+      "path": {
+        "id": "welcome"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "templates.delete: a valid request is accepted",
+      "operation": "templates.delete",
+      "path": {
+        "id": "welcome"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "webhooks.list: a valid request is accepted",
+      "operation": "webhooks.list",
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "webhooks.create: a valid request is accepted",
+      "operation": "webhooks.create",
+      "body": {
+        "url": "https://acme.com/hooks/isent",
+        "events": ["email.delivered", "email.bounced"]
+      },
+      "expect": {
+        "status": 201,
+        "data_keys": ["signing_secret"]
+      }
+    },
+    {
+      "name": "webhooks.get: a valid request is accepted",
+      "operation": "webhooks.get",
+      "path": {
+        "id": "wh_1"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "webhooks.update: a valid request is accepted",
+      "operation": "webhooks.update",
+      "path": {
+        "id": "wh_1"
+      },
+      "body": {
+        "status": "disabled"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "webhooks.delete: a valid request is accepted",
+      "operation": "webhooks.delete",
+      "path": {
+        "id": "wh_1"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "webhooks.rotateSecret: a valid request is accepted",
+      "operation": "webhooks.rotateSecret",
+      "path": {
+        "id": "wh_1"
+      },
+      "expect": {
+        "status": 200,
+        "data_keys": ["signing_secret"]
+      }
+    },
+    {
+      "name": "webhooks.deliveries.replay: a valid request is accepted",
+      "operation": "webhooks.deliveries.replay",
+      "path": {
+        "id": "wh_1",
+        "deliveryId": "del_1"
+      },
+      "expect": {
+        "status": 201,
+        "data_keys": ["payload", "event_type"]
+      }
+    },
+    {
+      "name": "webhooks.test: a valid request is accepted",
+      "operation": "webhooks.test",
+      "path": {
+        "id": "wh_1"
+      },
+      "body": {
+        "event": "email.sent"
+      },
+      "expect": {
+        "status": 201,
+        "data_keys": ["payload", "event_type"]
+      }
+    },
+    {
+      "name": "suppressions.create: a valid request is accepted",
+      "operation": "suppressions.create",
+      "body": {
+        "email": "zoe@example.com",
+        "detail": "Asked by phone"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "suppressions.delete: a valid request is accepted",
+      "operation": "suppressions.delete",
+      "path": {
+        "email": "zoe@example.com"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "name": "emails.get: an id of \"..\" is refused before any request",
+      "operation": "emails.get",
+      "path": {
+        "id": ".."
+      },
+      "expect": {
+        "rejected": true,
+        "attempts": 0
+      }
+    },
+    {
+      "name": "domains.delete: an id of \".\" is refused before any request",
+      "operation": "domains.delete",
+      "path": {
+        "id": "."
+      },
+      "expect": {
+        "rejected": true,
+        "attempts": 0
+      }
+    },
+    {
+      "name": "contacts.get: an empty id is refused before any request",
+      "operation": "contacts.get",
+      "path": {
+        "id": ""
+      },
+      "expect": {
+        "rejected": true,
+        "attempts": 0
+      }
+    },
+    {
+      "name": "segments.contacts.remove: a contact id of \"..\" is refused before any request",
+      "operation": "segments.contacts.remove",
+      "path": {
+        "id": "seg_1",
+        "contactId": ".."
+      },
+      "expect": {
+        "rejected": true,
+        "attempts": 0
+      }
+    },
+    {
+      "name": "webhooks.deliveries.replay: a delivery id of \".\" is refused before any request",
+      "operation": "webhooks.deliveries.replay",
+      "path": {
+        "id": "wh_1",
+        "deliveryId": "."
+      },
+      "expect": {
+        "rejected": true,
+        "attempts": 0
+      }
+    },
+    {
+      "name": "suppressions.delete: an address of \"..\" is refused before any request",
+      "operation": "suppressions.delete",
+      "path": {
+        "email": ".."
+      },
+      "expect": {
+        "rejected": true,
+        "attempts": 0
+      }
+    },
+    {
+      "name": "emails.send: one address per recipient field is sent as an array",
+      "operation": "emails.send",
+      "body": {
+        "from": "Acme <hello@mail.acme.com>",
+        "to": "amira@example.com",
+        "cc": "ops@example.com",
+        "bcc": "audit@example.com",
+        "reply_to": "support@acme.com",
+        "subject": "Welcome",
+        "html": "<p>Hi</p>"
+      },
+      "expect": {
+        "status": 200,
+        "request_body": {
+          "from": "Acme <hello@mail.acme.com>",
+          "to": ["amira@example.com"],
+          "cc": ["ops@example.com"],
+          "bcc": ["audit@example.com"],
+          "reply_to": ["support@acme.com"],
+          "subject": "Welcome",
+          "html": "<p>Hi</p>"
+        }
+      }
+    },
+    {
+      "name": "emails.batch: one address per recipient field is sent as an array",
+      "operation": "emails.batch",
+      "body": [
+        {
+          "from": "Acme <hello@mail.acme.com>",
+          "to": "amira@example.com",
+          "subject": "One",
+          "text": "1"
+        },
+        {
+          "from": "Acme <hello@mail.acme.com>",
+          "to": ["lee@example.com"],
+          "reply_to": "support@acme.com",
+          "subject": "Two",
+          "text": "2"
+        }
+      ],
+      "expect": {
+        "status": 200,
+        "request_body": [
+          {
+            "from": "Acme <hello@mail.acme.com>",
+            "to": ["amira@example.com"],
+            "subject": "One",
+            "text": "1"
+          },
+          {
+            "from": "Acme <hello@mail.acme.com>",
+            "to": ["lee@example.com"],
+            "reply_to": ["support@acme.com"],
+            "subject": "Two",
+            "text": "2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "templates.create: preview text and required variables of every type",
+      "operation": "templates.create",
+      "body": {
+        "name": "Receipt",
+        "subject": "Your receipt",
+        "preview_text": "Thanks for your order",
+        "html": "<p>{{{order_url}}}</p>",
+        "variables": [
+          {
+            "key": "order_url",
+            "type": "url",
+            "required": true
+          },
+          {
+            "key": "ordered_on",
+            "type": "date",
+            "required": false,
+            "fallback": "today"
+          },
+          {
+            "key": "total",
+            "type": "number"
+          },
+          {
+            "key": "first_name",
+            "type": "string",
+            "fallback": "there"
+          }
+        ]
+      },
+      "expect": {
+        "status": 201,
+        "data_keys": ["id", "preview_text", "editor", "variables"],
+        "request_body": {
+          "name": "Receipt",
+          "subject": "Your receipt",
+          "preview_text": "Thanks for your order",
+          "html": "<p>{{{order_url}}}</p>",
+          "variables": [
+            {
+              "key": "order_url",
+              "type": "url",
+              "required": true
+            },
+            {
+              "key": "ordered_on",
+              "type": "date",
+              "required": false,
+              "fallback": "today"
+            },
+            {
+              "key": "total",
+              "type": "number"
+            },
+            {
+              "key": "first_name",
+              "type": "string",
+              "fallback": "there"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "templates.update: null clears the preview text",
+      "operation": "templates.update",
+      "path": {
+        "id": "tmpl_1"
+      },
+      "body": {
+        "preview_text": null
+      },
+      "expect": {
+        "status": 200,
+        "data_keys": ["preview_text", "editor"],
+        "request_body": {
+          "preview_text": null
+        }
+      }
+    },
+    {
+      "name": "apiKeys.create: the new key carries its expiry and parent",
+      "operation": "apiKeys.create",
+      "body": {
+        "name": "CI"
+      },
+      "expect": {
+        "status": 201,
+        "data_keys": ["token", "token_prefix", "expires_at", "parent_key_id"]
+      }
+    },
+    {
+      "name": "domains.update: null removes the tracking subdomain",
+      "operation": "domains.update",
+      "path": {
+        "id": "dom_1"
+      },
+      "body": {
+        "tracking_subdomain": null
+      },
+      "expect": {
+        "status": 200,
+        "request_body": {
+          "tracking_subdomain": null
+        }
+      }
+    },
+    {
+      "name": "webhooks.update: null clears the description",
+      "operation": "webhooks.update",
+      "path": {
+        "id": "wh_1"
+      },
+      "body": {
+        "description": null
+      },
+      "expect": {
+        "status": 200,
+        "request_body": {
+          "description": null
+        }
+      }
+    },
+    {
+      "name": "broadcasts.update: null clears the from address",
+      "operation": "broadcasts.update",
+      "path": {
+        "id": "bc_1"
+      },
+      "body": {
+        "from": null
+      },
+      "expect": {
+        "status": 200,
+        "request_body": {
+          "from": null
+        }
+      }
+    },
+    {
+      "name": "suppressions.delete: a complaint suppression answers 409 conflict",
+      "operation": "suppressions.delete",
+      "path": {
+        "email": "zoe@example.com"
+      },
+      "options": {
+        "max_retries": 2,
+        "headers": {
+          "Prefer": "code=409"
+        }
+      },
+      "expect": {
+        "status": 409,
+        "error": {
+          "name": "$api_error",
+          "status_code": 409
+        },
+        "attempts": 1
+      }
+    }
+  ]
+}
