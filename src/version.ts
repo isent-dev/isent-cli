@@ -1,5 +1,5 @@
 /** The isent-cli version. Kept equal to package.json by a test. */
-export const VERSION = "1.0.0"; // x-release-please-version
+export const VERSION = "1.1.0"; // x-release-please-version
 
 /**
  * The isent-mcp version `isent mcp install` pins: the pinned isent-mcp version used by `isent mcp install`

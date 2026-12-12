@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/isent-dev/isent-cli/compare/v1.0.0...v1.1.0) (2026-12-12)
+
+
+### Features
+
+* manage workspaces from the CLI ([#4](https://github.com/isent-dev/isent-cli/issues/4)) ([8955467](https://github.com/isent-dev/isent-cli/commit/8955467c3e68f10413dbb36a007e2f31959af7de))
+
 ## 1.0.0 (2026-12-10)
 
 
