@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/isent-dev/isent-cli/compare/v1.1.0...v1.1.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* install a published workspace MCP server ([#6](https://github.com/isent-dev/isent-cli/issues/6)) ([0fd3ad5](https://github.com/isent-dev/isent-cli/commit/0fd3ad585f1a73284e5692a4c28a5a1d7fa0a10c))
+
 ## [1.1.0](https://github.com/isent-dev/isent-cli/compare/v1.0.0...v1.1.0) (2026-12-12)
 
 

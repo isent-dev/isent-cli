@@ -1,6 +1,6 @@
 {
   "name": "isent-cli",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "The isent command line: send email, manage domains, keys, webhooks and contacts, and forward webhooks to localhost.",
   "license": "MIT",
   "homepage": "https://isent.dev/docs",
