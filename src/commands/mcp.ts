@@ -1,7 +1,14 @@
 import { readFile, stat } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { bool, type Command, confirm, list, str } from "../command";
-import { hasPrivateFilePermissions, type WindowsAclOptions, writePrivateFile } from "../config";
+import {
+  checkProfileName,
+  configDir,
+  hasPrivateFilePermissions,
+  isValidProfileName,
+  type WindowsAclOptions,
+  writePrivateFile,
+} from "../config";
 import type { Context } from "../context";
 import { maskKey } from "../credentials";
 import { diffLines, formatDiff } from "../diff";
@@ -9,6 +16,7 @@ import { CliError, usage } from "../errors";
 import { requireSession } from "../session";
 import { apiBaseUrl } from "../urls";
 import { MCP_VERSION } from "../version";
+import { workspaceSession } from "../workspace-auth";
 
 export type McpClientId = "claude" | "cursor" | "vscode";
 
@@ -77,21 +85,20 @@ export const WINDOWS_NPX_BOOTSTRAP = [
 ].join("");
 
 /**
- * The server entry: `npx -y isent-mcp@<version>` with the key and resolved API base URL pinned in its environment so
- * an ambient host ISENT_BASE_URL can never redirect the stored key to another origin.
+ * The client starts the pinned package with the selected connection's environment.
+ * API-key entries pin their base URL. Workspace entries pin the app origin and CLI session directory.
  */
-export function serverEntry(ctx: Context, target: McpTarget, key: string, flags: string[]): Record<string, unknown> {
+export function serverEntry(ctx: Context, target: McpTarget, env: Record<string, string>, flags: string[]): Record<string, unknown> {
   // Windows clients spawn without a shell, and npx is a .cmd there; launch via node.exe directly without cmd.exe.
   const [command, args] =
     ctx.platform === "win32"
       ? ["node", ["-e", WINDOWS_NPX_BOOTSTRAP, "--", "-y", MCP_PACKAGE, ...flags]]
       : ["npx", ["-y", MCP_PACKAGE, ...flags]];
-  const base = apiBaseUrl(ctx);
   return {
     ...(target.key === "servers" && { type: "stdio" }),
     command,
     args,
-    env: { ISENT_API_KEY: key, ISENT_BASE_URL: base },
+    env,
   };
 }
 
@@ -111,6 +118,8 @@ const SAFE_QUERY_KEYS = new Set(["read_only", "allow_destructive", "enable"]);
 const SAFE_ENV_KEYS = new Set([
   "ISENT_API_KEY",
   "ISENT_BASE_URL",
+  "ISENT_APP_URL",
+  "ISENT_CONFIG_DIR",
   "ISENT_MCP_ENABLE",
   "ISENT_MCP_READ_ONLY",
   "ISENT_MCP_ALLOW_DESTRUCTIVE",
@@ -165,7 +174,7 @@ function sanitizePreviewUrl(raw: string, allowSafeQuery = true): string {
 
 function sanitizePreviewEnvValue(key: string, value: string): string {
   if (/^is_(?:live|test)_[A-Za-z0-9_-]+$/.test(value)) return maskKey(value);
-  if (key === "ISENT_BASE_URL") return sanitizePreviewUrl(value, false);
+  if (key === "ISENT_BASE_URL" || key === "ISENT_APP_URL") return sanitizePreviewUrl(value, false);
   if (key === "ISENT_MCP_READ_ONLY" || key === "ISENT_MCP_ALLOW_DESTRUCTIVE") {
     return SAFE_BOOL_VALUE.test(value) ? value : "<redacted>";
   }
@@ -177,7 +186,7 @@ function sanitizePreviewEnvValue(key: string, value: string): string {
 
 function sanitizePreviewArgs(args: readonly unknown[]): unknown[] {
   const out: unknown[] = [];
-  let pendingFlag: "redact" | "enable" | null = null;
+  let pendingFlag: "redact" | "enable" | "workspace" | null = null;
   for (let i = 0; i < args.length; i++) {
     const item = args[i];
     if (typeof item !== "string") {
@@ -195,6 +204,11 @@ function sanitizePreviewArgs(args: readonly unknown[]): unknown[] {
       pendingFlag = null;
       continue;
     }
+    if (pendingFlag === "workspace") {
+      out.push(isValidProfileName(item) && !/^is_(live|test|oat|ort)_/.test(item) ? item : "<redacted>");
+      pendingFlag = null;
+      continue;
+    }
     if (item === "-e" && args[i + 1] === WINDOWS_NPX_BOOTSTRAP) {
       out.push("-e", WINDOWS_NPX_BOOTSTRAP);
       i += 1;
@@ -207,6 +221,11 @@ function sanitizePreviewArgs(args: readonly unknown[]): unknown[] {
     if (item === "--enable") {
       out.push(item);
       pendingFlag = "enable";
+      continue;
+    }
+    if (item === "--workspace") {
+      out.push(item);
+      pendingFlag = "workspace";
       continue;
     }
     if (item.startsWith("--enable=")) {
@@ -372,7 +391,7 @@ async function plan(target: McpTarget, entry: Record<string, unknown>, aclOption
 
 export const mcpInstall: Command = {
   name: "mcp install",
-  summary: "Add the isent MCP server to Claude Desktop, Cursor and VS Code, with the active profile's key.",
+  summary: "Add the isent MCP server to Claude Desktop, Cursor and VS Code.",
   options: {
     client: {
       type: "string",
@@ -380,6 +399,7 @@ export const mcpInstall: Command = {
       value: "CLIENT",
       description: "claude, cursor, vscode or all (default: the ones installed).",
     },
+    workspace: { type: "string", value: "PROFILE", description: "Use a profile connected by isent workspace login." },
     enable: {
       type: "string",
       value: "GROUPS",
@@ -390,7 +410,7 @@ export const mcpInstall: Command = {
     "allowed-file-dirs": { type: "string", value: "DIRS", description: "Directories it may attach files from (macOS and Linux)." },
     yes: { type: "boolean", short: "y", description: "Write without asking." },
   },
-  details: "Shows the change to each config file (with the key masked) and asks before writing. Restart the client after.",
+  details: "Shows the changes with keys masked and asks before writing. Restart the client afterward.",
   async run(input) {
     const { ctx, out, flags, values } = input;
     const all = mcpTargets(ctx);
@@ -408,6 +428,10 @@ export const mcpInstall: Command = {
         throw usage("Found none of Claude Desktop, Cursor or VS Code.", "Choose with --client claude|cursor|vscode.");
     }
 
+    const workspace = str(values, "workspace");
+    if (workspace !== undefined && (values.enable !== undefined || values["allowed-file-dirs"] !== undefined)) {
+      throw usage("--workspace cannot be combined with --enable or --allowed-file-dirs.");
+    }
     const unknownGroups = unknownToolGroups(str(values, "enable") ?? "");
     if (unknownGroups.length) {
       throw usage(
@@ -423,14 +447,26 @@ export const mcpInstall: Command = {
       );
     }
 
-    const session = await requireSession(ctx, flags);
+    let serverEnv: Record<string, string>;
+    let authSummary: { workspace: string } | { key: string };
+    if (workspace !== undefined) {
+      const profile = checkProfileName(workspace);
+      const session = await workspaceSession(ctx, profile);
+      serverEnv = { ISENT_APP_URL: session.origin, ISENT_CONFIG_DIR: resolve(configDir(ctx)) };
+      authSummary = { workspace: profile };
+    } else {
+      const session = await requireSession(ctx, flags);
+      serverEnv = { ISENT_API_KEY: session.key, ISENT_BASE_URL: apiBaseUrl(ctx) };
+      authSummary = { key: maskKey(session.key) };
+    }
     const serverFlags = [
+      ...(workspace !== undefined ? ["--workspace", workspace] : []),
       ...(str(values, "enable") ? ["--enable", str(values, "enable") as string] : []),
       ...(bool(values, "read-only") ? ["--read-only"] : []),
       ...(bool(values, "allow-destructive") ? ["--allow-destructive"] : []),
       ...(str(values, "allowed-file-dirs") ? ["--allowed-file-dirs", str(values, "allowed-file-dirs") as string] : []),
     ];
-    const plans = await Promise.all(targets.map((target) => plan(target, serverEntry(ctx, target, session.key, serverFlags))));
+    const plans = await Promise.all(targets.map((target) => plan(target, serverEntry(ctx, target, serverEnv, serverFlags))));
 
     // What would change, for a person to read: on stderr, keys masked, always.
     for (const p of plans) {
@@ -439,7 +475,7 @@ export const mcpInstall: Command = {
       else if (p.state === "skip") {
         out.note(`${head}\n  ${out.c.yellow(`skipped: ${p.reason}`)}. Add this under "${p.target.key}" yourself:`);
         out.note(
-          maskKeys(JSON.stringify({ [SERVER_NAME]: sanitizePreviewEntry(serverEntry(ctx, p.target, session.key, serverFlags)) }, null, 2)),
+          maskKeys(JSON.stringify({ [SERVER_NAME]: sanitizePreviewEntry(serverEntry(ctx, p.target, serverEnv, serverFlags)) }, null, 2)),
         );
       } else if (p.reason) {
         out.note(`${head}\n  ${out.c.yellow(p.reason)}`);
@@ -454,14 +490,14 @@ export const mcpInstall: Command = {
 
     const changes = plans.filter((p) => p.state === "create" || p.state === "update");
     if (changes.length) {
-      await confirm(
-        input,
-        `Write ${changes.length === 1 ? "this change" : `these ${changes.length} changes`}? The key is stored in plain text in ${changes.length === 1 ? "that file" : "those files"}.`,
-      );
+      const question = `Write ${changes.length === 1 ? "this change" : `these ${changes.length} changes`}?`;
+      const keyNote =
+        "key" in authSummary ? ` The key is stored in plain text in ${changes.length === 1 ? "that file" : "those files"}.` : "";
+      await confirm(input, question + keyNote);
       for (const p of changes) await writePrivateFile(p.target.path, p.after);
     }
     const summary = {
-      key: maskKey(session.key),
+      ...authSummary,
       written: changes.map((p) => ({ client: p.target.id, path: p.target.path })),
       unchanged: plans.filter((p) => p.state === "unchanged").map((p) => ({ client: p.target.id, path: p.target.path })),
       skipped: plans.filter((p) => p.state === "skip").map((p) => ({ client: p.target.id, path: p.target.path, reason: p.reason })),
