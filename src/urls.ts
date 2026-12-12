@@ -27,7 +27,11 @@ function serviceUrl(ctx: Context, name: "ISENT_BASE_URL" | "ISENT_APP_URL", fall
   if (/\p{Cc}/u.test(untrimmed)) {
     throw usage(`${name} is not a valid URL.`, "Unset it, or set an https URL.");
   }
-  const raw = untrimmed.replace(/^ +| +$/g, "");
+  let first = 0;
+  let last = untrimmed.length;
+  while (first < last && untrimmed[first] === " ") first++;
+  while (last > first && untrimmed[last - 1] === " ") last--;
+  const raw = untrimmed.slice(first, last);
   if (!raw) return fallback;
   let url: URL;
   try {

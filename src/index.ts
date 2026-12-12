@@ -9,3 +9,4 @@ export { type Context, type ExecOptions, type ExecResult, nodeContext, type Outp
 export { CliError, EXIT, type ExitCode } from "./errors";
 export { COMMANDS, run } from "./run";
 export { VERSION } from "./version";
+export { connectWorkspaceClient, listWorkspaceTools, type WorkspaceConnectionOptions } from "./workspace-client";

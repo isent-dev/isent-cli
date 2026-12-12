@@ -52,7 +52,8 @@
     "format": "biome check --write ."
   },
   "dependencies": {
-    "@isent/isent": "^1.0.0"
+    "@isent/isent": "^1.0.0",
+    "@modelcontextprotocol/client": "2.5.0"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
