@@ -8,6 +8,20 @@ npm install -g isent-cli      # Node.js 20 or later, or Bun
 brew install isent-dev/tap/isent   # a standalone binary, no Node.js needed
 ```
 
+## Manage a workspace
+
+Open browser sign-in and choose a workspace. The CLI shows only operations covered by the approved permissions and the workspace role. Use the same `--profile` for each command when you manage more than one workspace.
+
+```sh
+isent workspace login
+isent workspace tools
+isent workspace tools inboxes_list_threads
+isent workspace call inboxes_list_threads --input '{"status":"open","limit":10}'
+isent workspace logout
+```
+
+Pass `--input -` to read a JSON object from stdin. Use `--read-only` to limit a command to reads. Destructive tools require confirmation or `--yes`. Workspace logout revokes the connection. The original `isent login` command continues to manage API key profiles.
+
 ## A session
 
 Here the login chose **Full access** in the browser. By default a browser login creates a sending-only key, which can

@@ -9,6 +9,8 @@ import { mcpInstall } from "./mcp";
 import { send } from "./send";
 import { webhooksCreate, webhooksDelete, webhooksDeliveries, webhooksList, webhooksListen, webhooksRotate } from "./webhooks";
 
+import { workspaceCall, workspaceLogin, workspaceLogout, workspaceTools } from "./workspace";
+
 /** Every command, in help order. */
 export const ALL_COMMANDS: readonly Command[] = [
   login,
@@ -43,4 +45,8 @@ export const ALL_COMMANDS: readonly Command[] = [
   contactsDelete,
   doctor,
   mcpInstall,
+  workspaceLogin,
+  workspaceLogout,
+  workspaceTools,
+  workspaceCall,
 ];

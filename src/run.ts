@@ -51,7 +51,7 @@ const GROUPS: readonly [string, string][] = [
   ["Account", "login logout whoami profiles"],
   ["Email", "send emails logs"],
   ["Resources", "domains keys webhooks templates contacts"],
-  ["Tools", "doctor mcp"],
+  ["Tools", "doctor mcp workspace"],
 ];
 
 export function mainHelp(): string {
