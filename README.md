@@ -207,22 +207,18 @@ profile records the pair. `isent login --web` refuses to run when only one of th
 
 ## MCP
 
-`isent mcp install` sets up the isent MCP server ([isent-mcp](../mcp)) to run with `npx -y isent-mcp@<version>` in:
+`isent mcp install` sets up the [isent MCP server](https://github.com/isent-dev/isent-mcp) for Claude Desktop, Cursor, or VS Code. It pins the server package to a published version. Run the installer again after a CLI upgrade to update your client config.
 
-- Claude Desktop;
-- Cursor;
-- VS Code (in the user `mcp.json`, under `servers`).
+For workspace access, sign in with OAuth and give the installer the same profile name.
 
-It uses the active profile's key, pins `ISENT_BASE_URL` to the profile's API so the key only goes to its own origin,
-and pins the isent-mcp version this CLI release was built with (run it again after upgrading the CLI to move the server
-along). On Windows it launches `npx` directly through `node` without `cmd.exe`. It configures the clients it finds, or
-the ones you name with `--client claude|cursor|vscode|all`.
+```sh
+isent workspace login --profile support
+isent mcp install --workspace support --client claude --read-only
+```
 
-Before writing, it shows the change to each file, with the key masked, and asks for confirmation (`--yes` skips the
-question). It never prints the full key. A config with comments is left alone, and the command shows what to add by
-hand instead. `--enable`, `--read-only`, `--allow-destructive` and `--allowed-file-dirs` (macOS and Linux only) are
-passed on to the server; an unknown group in `--enable` or `--allowed-file-dirs` on Windows is refused before anything
-is written.
+The MCP server uses the CLI's saved workspace connection. OAuth tokens stay in the CLI's private configuration. For API-key access, run `isent mcp install` with your active API-key profile. That mode also supports `--enable` and, on macOS and Linux, `--allowed-file-dirs`.
+
+The installer detects clients or accepts `--client claude|cursor|vscode|all`. It previews changes with keys masked and asks before writing. Pass `--yes` for unattended setup. Config files with comments require a manual edit. Restart the client after setup.
 
 ## Binaries
 

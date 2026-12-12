@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { verifyWebhook } from "@isent/isent";
 import { describe, expect, it } from "vitest";
 import { MCP_TOOL_GROUPS, WINDOWS_NPX_BOOTSTRAP } from "../src/commands/mcp";
-import { hasPrivateFilePermissions, windowsSystemExecutable } from "../src/config";
+import { hasPrivateFilePermissions, windowsSystemExecutable, writePrivateFile } from "../src/config";
 import { diffLines, formatDiff } from "../src/diff";
 import { run } from "../src/run";
 import { MCP_VERSION } from "../src/version";
@@ -128,6 +128,38 @@ describe("mcp install", () => {
     return { home, claude, cursor, vscode };
   };
   const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
+
+  it("installs a workspace profile without storing a token in client config", async () => {
+    const { home, cursor } = setup();
+    const config = join(home, "config");
+    const origin = "https://isent.dev";
+    const profile = "support";
+    const accessToken = "is_oat_workspace_access";
+    const refreshToken = "is_ort_workspace_refresh";
+    await writePrivateFile(
+      join(config, `workspace-${profile}.json`),
+      JSON.stringify({
+        origin,
+        clientId: "fixture",
+        accessToken,
+        refreshToken,
+        expiresAt: Date.now() + 3_600_000,
+      }),
+    );
+    const args = ["mcp", "install", "--client", "cursor", "--workspace", profile, "--read-only", "--yes"];
+    const result = await cli(args, { home, env: { ISENT_API_KEY: LIVE_KEY, ISENT_APP_URL: origin } });
+    expect(result.code).toBe(0);
+    expect(read(cursor).mcpServers.isent).toEqual({
+      command: "npx",
+      args: ["-y", MCP, "--workspace", profile, "--read-only"],
+      env: { ISENT_APP_URL: origin, ISENT_CONFIG_DIR: config },
+    });
+    expect(JSON.parse(result.stdout)).toMatchObject({ workspace: profile, written: [{ client: "cursor" }] });
+    for (const secret of [accessToken, refreshToken, LIVE_KEY]) {
+      expect(readFileSync(cursor, "utf8") + result.stdout + result.stderr).not.toContain(secret);
+    }
+    expect((await cli([...args, "--enable", "all"], { home })).code).toBe(2);
+  });
 
   it("writes each client's config, keeps other servers, and never prints the key", async () => {
     const { home, claude, cursor, vscode } = setup();
