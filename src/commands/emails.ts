@@ -61,7 +61,11 @@ export const emailsGet: Command = {
         ...(email.scheduledAt ? ([["Scheduled", formatTime(email.scheduledAt)]] as const) : []),
         ["Sent", formatTime(email.sentAt)],
         ...(email.error ? ([["Error", out.c.red(email.error)]] as const) : []),
-        ...(email.attachments.length ? ([["Attachments", email.attachments.map((a) => `${a.filename} (${a.size} B)`)]] as const) : []),
+        ...(email.attachments.length
+          ? ([
+              ["Attachments", email.attachments.map((a) => `${a.filename} (${a.size} B)${a.contentId ? ` cid:${a.contentId}` : ""}`)],
+            ] as const)
+          : []),
         ...(email.tags.length ? ([["Tags", email.tags.map((t) => `${t.name}=${t.value}`)]] as const) : []),
       ]);
       out.line();

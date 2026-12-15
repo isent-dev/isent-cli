@@ -132,7 +132,8 @@ The options are:
 - `--to`, `--cc`, `--bcc` and `--reply-to`, each repeatable or comma-separated (quote a display name that has a comma: `--to '"Doe, Jane" <jane@example.com>'`);
 - `--subject`;
 - `--text` / `--html`, where `-` reads stdin, or `--text-file` / `--html-file`;
-- `--attach PATH` (repeatable, 3 MB in total);
+- `--attach PATH` for regular files and `--inline ID=PATH` for embedded images (repeatable, 3 MB combined).
+  Pair `--inline logo=logo.png` with `--html '<img src="cid:logo">'`. Each ID must be unique within the message.
 - `--scheduled-at` (ISO 8601, or "in 1 hour");
 - `--idempotency-key` (one is generated if you leave it out);
 - `--tag name=value`;

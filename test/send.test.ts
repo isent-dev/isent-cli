@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { splitAddresses } from "../src/command";
-import { apiError, cli, json, KEY, routes, tempDir } from "./helpers";
+import { apiError, cli, email, json, KEY, routes, tempDir } from "./helpers";
 
 const env = { ISENT_API_KEY: KEY };
 const sent = () => json({ id: "em_1" });
@@ -86,6 +86,58 @@ describe("isent send", () => {
     expect(missing.code).toBe(1);
     expect(JSON.parse(missing.stderr).error.name).toBe("invalid_attachment");
     expect(missing.calls).toHaveLength(0);
+  });
+
+  it("pairs inline files with a bare content ID while keeping regular attachments intact", async () => {
+    const cwd = tempDir();
+    writeFileSync(join(cwd, "br=and.png"), "png");
+    writeFileSync(join(cwd, "terms.txt"), "terms");
+    const html = '<img src="cid:logo@example.com">';
+    const result = await cli([...base, "--html", html, "--attach", "terms.txt", "--inline", "logo@example.com=br=and.png"], {
+      env,
+      api: sent,
+      cwd,
+    });
+    expect(result.code).toBe(0);
+    expect(result.calls[0]?.body).toMatchObject({
+      html,
+      attachments: [
+        { filename: "terms.txt", content: "dGVybXM=" },
+        { filename: "br=and.png", content: "cG5n", content_id: "logo@example.com" },
+      ],
+    });
+  });
+
+  it("rejects malformed or repeated inline IDs before reading files", async () => {
+    for (const args of [
+      ["logo"],
+      ["=path"],
+      ["logo="],
+      ["cid:logo=path"],
+      ["<logo>=path"],
+      [`${"a".repeat(79)}=path`],
+      ["logo=a", "--inline", "logo=b"],
+    ]) {
+      const result = await cli([...base, "--html", "Hi", "--inline", ...args], { env, api: sent });
+      expect(result.code).toBe(2);
+      expect(result.calls).toHaveLength(0);
+    }
+  });
+
+  it("shows optional content IDs in sent message metadata", async () => {
+    const api = () =>
+      json(
+        email("em_1", "delivered", {
+          events: [],
+          attachments: [
+            { filename: "logo.png", size: 3, contentType: "image/png", content_id: "logo" },
+            { filename: "terms.txt", size: 5, contentType: "text/plain" },
+          ],
+        }),
+      );
+    const detail = await cli(["emails", "get", "em_1"], { env: { ...env, NO_COLOR: "1" }, api, tty: true });
+    expect(detail.stdout).toContain("logo.png (3 B) cid:logo");
+    expect(detail.stdout).toContain("terms.txt (5 B)");
   });
 
   it("sends a template with variables", async () => {
