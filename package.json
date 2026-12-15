@@ -52,7 +52,7 @@
     "format": "biome check --write ."
   },
   "dependencies": {
-    "@isent/isent": "^1.0.0",
+    "@isent/isent": "^1.1.0",
     "@modelcontextprotocol/client": "2.5.0"
   },
   "devDependencies": {

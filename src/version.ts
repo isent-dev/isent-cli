@@ -2,4 +2,4 @@
 export const VERSION = "1.2.0"; // x-release-please-version
 
 /** Published isent-mcp version used by `isent mcp install`. */
-export const MCP_VERSION = "1.1.1";
+export const MCP_VERSION = "1.2.0";
