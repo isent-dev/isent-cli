@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { splitAddresses } from "../src/command";
-import { apiError, cli, json, KEY, tempDir } from "./helpers";
+import { apiError, cli, json, KEY, routes, tempDir } from "./helpers";
 
 const env = { ISENT_API_KEY: KEY };
 const sent = () => json({ id: "em_1" });
@@ -188,5 +188,48 @@ describe("address lists", () => {
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("--cc");
     expect(result.calls).toHaveLength(0);
+  });
+});
+
+describe("emails simulate", () => {
+  const args = ["emails", "simulate", "--from", "user@example.com", "--to", "help@example.com", "--subject", "Hi"];
+  it("uses the sandbox and preserves variable names, stdin text and the event payload", async () => {
+    const sandbox = {
+      id: "em_test_1",
+      preview: { subject: "Hi", text: "Hello", html: null },
+      event: { type: "email.delivered", created_at: "2026-12-01T10:00:00.000Z", data: { email_id: "em_1" } },
+    };
+    const api = routes({ "POST /sandbox/emails": sandbox });
+    const result = await cli([...args, "--event", "email.delivered", "--text", "-", "--var", "FirstName=Lee"], {
+      env: { ISENT_API_KEY: KEY },
+      stdin: "Hello",
+      api,
+    });
+    expect(result.code).toBe(0);
+    expect(result.calls).toHaveLength(1);
+    expect(result.calls[0]!.body).toEqual({
+      from: "user@example.com",
+      to: ["help@example.com"],
+      subject: "Hi",
+      text: "Hello",
+      event: "email.delivered",
+      variables: { FirstName: "Lee" },
+    });
+    expect(JSON.parse(result.stdout)).toEqual({
+      id: sandbox.id,
+      preview: sandbox.preview,
+      event: { type: sandbox.event.type, createdAt: sandbox.event.created_at, data: sandbox.event.data },
+    });
+  });
+
+  it("rejects unknown events or missing message bodies before any request", async () => {
+    for (const flags of [
+      ["--event", "email.sent", "--text", "Hi"],
+      ["--event", "email.received"],
+    ]) {
+      const result = await cli([...args, ...flags], { env: { ISENT_API_KEY: KEY } });
+      expect(result.code).toBe(2);
+      expect(result.calls).toHaveLength(0);
+    }
   });
 });

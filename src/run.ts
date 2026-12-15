@@ -49,7 +49,7 @@ function optionLines(options: Record<string, OptionSpec>): string[] {
 
 const GROUPS: readonly [string, string][] = [
   ["Account", "login logout whoami profiles"],
-  ["Email", "send emails logs"],
+  ["Email", "send emails received-emails logs"],
   ["Resources", "domains keys webhooks templates contacts events"],
   ["Tools", "doctor mcp workspace"],
 ];

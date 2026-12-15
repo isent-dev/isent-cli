@@ -170,12 +170,12 @@ describe("mcp install", () => {
     expect(result.code).toBe(0);
     // Cursor is not installed (no ~/.cursor), so it is left alone.
     expect(() => readFileSync(cursor)).toThrow();
-    const groups = await cli(["mcp", "install", "--yes", "--client", "cursor", "--enable", "webhooks,api_keys"], {
+    const groups = await cli(["mcp", "install", "--yes", "--client", "cursor", "--enable", "webhooks,api_keys,receiving"], {
       home,
       env: { ISENT_API_KEY: LIVE_KEY },
     });
     expect(groups.code).toBe(0);
-    expect(read(cursor).mcpServers.isent.args).toEqual(["-y", MCP, "--enable", "webhooks,api_keys"]);
+    expect(read(cursor).mcpServers.isent.args).toEqual(["-y", MCP, "--enable", "webhooks,api_keys,receiving"]);
     expect(read(claude)).toEqual({
       mcpServers: {
         other: { command: "other" },
@@ -248,7 +248,7 @@ describe("mcp install", () => {
     expect(JSON.parse(typo.stderr).error).toMatchObject({ name: "usage", message: 'Unknown tool group "webhoks".' });
     const shown = await cli(["mcp", "install", "--yes", "--client", "cursor", "--enable", "webhoks"], { home, env, tty: true });
     expect(shown.stderr).toContain(
-      "Groups: send, emails, domains, contacts, templates, broadcasts, webhooks, api_keys, suppressions, or all.",
+      "Groups: send, emails, receiving, domains, contacts, templates, broadcasts, webhooks, api_keys, suppressions, or all.",
     );
     expect(() => readFileSync(cursor)).toThrow();
     // isent-mcp reads names in any case, with - for _, and all.
@@ -261,6 +261,7 @@ describe("mcp install", () => {
     expect([...MCP_TOOL_GROUPS]).toEqual([
       "send",
       "emails",
+      "receiving",
       "domains",
       "contacts",
       "templates",

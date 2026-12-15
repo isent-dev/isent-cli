@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Attachment, SendEmailParams } from "@isent/isent";
-import { addresses, type Command, type CommandInput, pairs, str } from "../command";
+import { addresses, type Command, type CommandInput, type OptionSpec, pairs, str } from "../command";
 import { usage } from "../errors";
 import { apiClient, requireSession, unwrap } from "../session";
 
@@ -41,27 +41,31 @@ function headers(input: CommandInput): Record<string, string> | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+const messageOptions = {
+  to: { type: "string", multiple: true, value: "ADDRESS", description: "Recipient; repeat or separate with commas (up to 50)." },
+  subject: { type: "string", value: "TEXT", description: "Subject line." },
+  text: { type: "string", value: "TEXT", description: "Plain-text body; - reads stdin." },
+  html: { type: "string", value: "HTML", description: "HTML body; - reads stdin." },
+  "text-file": { type: "string", value: "PATH", description: "Read the plain-text body from a file." },
+  "html-file": { type: "string", value: "PATH", description: "Read the HTML body from a file." },
+  var: { type: "string", multiple: true, value: "NAME=VALUE", description: "Template variable (repeatable)." },
+} satisfies Record<string, OptionSpec>;
+
 export const send: Command = {
   name: "send",
   summary: "Send an email.",
   options: {
     from: { type: "string", value: "ADDRESS", description: '"Name <you@your-domain>"; the domain must be verified.' },
-    to: { type: "string", multiple: true, value: "ADDRESS", description: "Recipient; repeat or separate with commas (up to 50)." },
+    ...messageOptions,
     cc: { type: "string", multiple: true, value: "ADDRESS", description: "Cc recipients; repeat or separate with commas." },
     bcc: { type: "string", multiple: true, value: "ADDRESS", description: "Bcc recipients; repeat or separate with commas." },
     "reply-to": { type: "string", multiple: true, value: "ADDRESS", description: "Reply-To addresses; repeat or separate with commas." },
-    subject: { type: "string", value: "TEXT", description: "Subject line." },
-    text: { type: "string", value: "TEXT", description: "Plain-text body; - reads stdin." },
-    html: { type: "string", value: "HTML", description: "HTML body; - reads stdin." },
-    "text-file": { type: "string", value: "PATH", description: "Read the plain-text body from a file." },
-    "html-file": { type: "string", value: "PATH", description: "Read the HTML body from a file." },
     attach: { type: "string", multiple: true, value: "PATH", description: "Attach a file (repeatable; 3 MB in total)." },
     "scheduled-at": { type: "string", value: "WHEN", description: 'Send later: ISO 8601 or "in 1 hour" (up to 30 days).' },
     "idempotency-key": { type: "string", value: "KEY", description: "Send at most once per key (24 hours)." },
     tag: { type: "string", multiple: true, value: "NAME=VALUE", description: "Tag the email (repeatable)." },
     header: { type: "string", multiple: true, value: "NAME: VALUE", description: "Extra MIME header (repeatable)." },
     template: { type: "string", value: "ID", description: "Send a published template (id or alias) instead of a body." },
-    var: { type: "string", multiple: true, value: "NAME=VALUE", description: "Template variable (repeatable)." },
   },
   details:
     "Examples:\n" +
@@ -114,6 +118,48 @@ export const send: Command = {
     out.result(sent, () => {
       const when = params.scheduledAt ? `Scheduled for ${params.scheduledAt}` : "Sent";
       out.line(`${out.c.green("✓")} ${when}: ${out.c.bold(sent.id)} to ${to.join(", ")}`);
+    });
+  },
+};
+
+const sandboxEvents = ["email.delivered", "email.bounced", "email.complained", "email.received"] as const;
+
+export const emailsSimulate: Command = {
+  name: "emails simulate",
+  summary: "Preview an email and sample event in the sandbox without sending.",
+  options: {
+    from: { type: "string", value: "ADDRESS", description: "Sender address." },
+    ...messageOptions,
+    event: { type: "string", value: "TYPE", description: `One of ${sandboxEvents.join(", ")}.` },
+  },
+  details: "Use a test-mode key without a domain restriction. Pass --json for the entire preview and event payload.",
+  async run(input) {
+    const { ctx, flags, out, values } = input;
+    const event = sandboxEvents.find((type) => type === str(values, "event"));
+    if (!event) throw usage(`Pass --event with one of ${sandboxEvents.join(", ")}.`);
+    const from = str(values, "from");
+    const to = addresses(values, "to");
+    const subject = str(values, "subject");
+    if (!from || !to.length || !subject) throw usage("Pass --from, --to and --subject.");
+    const stdin = { used: false };
+    const html = await readSource(input, "html", "html-file", stdin);
+    const text = await readSource(input, "text", "text-file", stdin);
+    if (!html && !text) throw usage("Pass --text or --html.");
+    const variables = pairs(values, "var");
+    const session = await requireSession(ctx, flags);
+    const simulated = await unwrap(
+      apiClient(ctx, session.key).emails.simulate(
+        { event, from, to, subject, html, text, ...(Object.keys(variables).length && { variables }) },
+        { signal: ctx.signal },
+      ),
+    );
+    out.result(simulated, () => {
+      out.fields([
+        ["Sandbox ID", simulated.id],
+        ["Event", simulated.event.type],
+        ["Subject", simulated.preview.subject],
+      ]);
+      if (simulated.preview.text) out.line(simulated.preview.text);
     });
   },
 };
