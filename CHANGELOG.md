@@ -6,7 +6,6 @@
 ### Features
 
 * **events:** Send events and show partial acceptance ([e484e3c](https://github.com/isent-dev/isent-cli/commit/e484e3c3b5bb730e168590c60b4ea384d40f4f00))
-* **events:** Send events and show partial acceptance ([4891b86](https://github.com/isent-dev/isent-cli/commit/4891b86e0e3531201f846bfbf82f75b18ab21225))
 
 
 ### Bug Fixes
