@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.2.0](https://github.com/isent-dev/isent-cli/compare/v1.1.1...v1.2.0) (2026-12-15)
+
+
+### Features
+
+* **events:** Send events and show partial acceptance ([e484e3c](https://github.com/isent-dev/isent-cli/commit/e484e3c3b5bb730e168590c60b4ea384d40f4f00))
+
+
+### Bug Fixes
+
+* **mcp:** Pin the installer to the published 1.1.1 server ([#10](https://github.com/isent-dev/isent-cli/issues/10)) ([65a3608](https://github.com/isent-dev/isent-cli/commit/65a3608734d37a11a1d407f5c7fbf8df141d9792))
+
 ## [1.1.1](https://github.com/isent-dev/isent-cli/compare/v1.1.0...v1.1.1) (2026-12-12)
 
 
