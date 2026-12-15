@@ -67,6 +67,8 @@ export class NotVerified extends Error {
   }
 }
 
+class NpmProvenancePending extends NotVerified {}
+
 const sameRepo = (value) => typeof value === "string" && value.toLowerCase() === REPOSITORY;
 const run = (command, args, options = {}) => execFileSync(command, args, { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], ...options });
 
@@ -1663,6 +1665,7 @@ export const verifyNpm = async (name, version, { repo = REPOSITORY, fetchImpl = 
   const url = meta.dist?.attestations?.url;
   if (!url) throw fail("it has no provenance attestation");
   const attestations = await get(url, { fetchImpl });
+  if (attestations.status === 404) throw new NpmProvenancePending("npm", id, "its attestation bundle is not available yet (404)", page);
   if (attestations.status !== 200) throw fail(`its attestations could not be read (${attestations.status})`);
   const fetchedProvenances = (attestations.body.attestations ?? []).filter((a) =>
     String(a?.predicateType).startsWith("https://slsa.dev/provenance/"),
@@ -1888,8 +1891,7 @@ const checks = {
   npm: checkNpm,
 };
 
-const main = async ([registry, ...args]) => {
-  const check = checks[registry];
+export const checkRegistry = async ([registry, ...args], check = checks[registry]) => {
   if (!check) throw new Error(`usage: registry.mjs ${Object.keys(checks).join("|")} --version V ...`);
   const options = parseOptions(args);
   for (const key of [
@@ -1913,18 +1915,37 @@ const main = async ([registry, ...args]) => {
   const wait = Number(options.wait ?? 0);
   delete options.wait;
   const requirePublished = Boolean(options.requirePublished);
+  const waitForBundle = registry === "npm" && options.requirePublished === true && Number.isFinite(wait) && wait > 0;
   delete options.requirePublished;
   const deadline = Date.now() + wait * 1000;
-  let result = await check(options);
+  const checkRelease = async () => {
+    try {
+      return await check(options);
+    } catch (error) {
+      // A listed npm version can precede its signed bundle. Only the post-publish gate may wait for that 404.
+      if (waitForBundle && error instanceof NpmProvenancePending && Date.now() < deadline) {
+        return { published: false, note: `${options.name}@${options.version}: waiting for npm provenance` };
+      }
+      throw error;
+    }
+  };
+  let result = await checkRelease();
   while (wait > 0 && !result.published && Date.now() < deadline) {
     console.log(result.note);
-    await new Promise((done) => setTimeout(done, 30_000));
-    result = await check(options);
+    const delay = waitForBundle ? Math.min(30_000, deadline - Date.now()) : 30_000;
+    await new Promise((done) => setTimeout(done, delay));
+    result = await checkRelease();
   }
   if (wait > 0 && !result.published) throw new Error(`${options.version} is still not listed on ${registry} after ${wait} seconds`);
   if (requirePublished && !result.published) {
     throw new Error(`${options.version} is not published on ${registry} (${result.note})`);
   }
+  return { result, options };
+};
+
+const main = async (argv) => {
+  const [registry] = argv;
+  const { result, options } = await checkRegistry(argv);
   if (result.warning) annotate("warning", result.warningTitle ?? `${registry}: verified by owner`, result.warning);
   else console.log(result.note);
   // Packagist has no upload to skip (the tag in the mirror is the release), and npm is only a gate for JSR here.
