@@ -1,5 +1,5 @@
 import type { Command } from "../command";
-import { contactsCreate, contactsDelete, contactsGet, contactsList, templatesGet, templatesList } from "./audience";
+import { contactsCreate, contactsDelete, contactsGet, contactsList, eventsSend, templatesGet, templatesList } from "./audience";
 import { login, logout, profilesList, profilesUse, whoami } from "./auth";
 import { doctor } from "./doctor";
 import { domainsAdd, domainsDelete, domainsGet, domainsList, domainsVerify } from "./domains";
@@ -43,6 +43,7 @@ export const ALL_COMMANDS: readonly Command[] = [
   contactsGet,
   contactsCreate,
   contactsDelete,
+  eventsSend,
   doctor,
   mcpInstall,
   workspaceLogin,

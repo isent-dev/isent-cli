@@ -83,6 +83,7 @@ All good.
 | `isent webhooks listen --forward-to URL` | Forward an endpoint's new events to a local URL (see below). |
 | `isent templates list` / `get <id>` | Templates and their variables. |
 | `isent contacts list` / `get` / `create` / `delete` | Contacts, by id or email. |
+| `isent events send <event> --email ADDRESS` | Start matching automations. Use `--contact-id ID` instead for an existing contact. |
 | `isent doctor` | Checks the key, the API, your clock and your domains' DNS. |
 | `isent mcp install` | Adds the isent MCP server to Claude Desktop, Cursor and VS Code. |
 
@@ -110,6 +111,16 @@ The options are:
 - `--tag name=value`;
 - `--header "Name: value"`;
 - `--template ID` with `--var name=value`.
+
+### events send
+
+```sh
+isent events send order.paid --email amira@example.com --payload '{"order_id":"order_42"}' --idempotency-key order-42 --json
+```
+
+A partial success includes `limitReached: true` and the `runs` that started. If the monthly allowance
+blocks every matching run, the command reports `monthly_quota_exceeded` and exits with an error.
+Reuse the same idempotency key and payload when retrying a request.
 
 ### webhooks listen
 
