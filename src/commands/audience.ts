@@ -5,6 +5,58 @@ import { formatTime } from "../output";
 import { apiClient, requireSession, unwrap } from "../session";
 import { morePages } from "./emails";
 
+export const eventsSend: Command = {
+  name: "events send",
+  summary: "Send an event to matching automations.",
+  args: "<event>",
+  options: {
+    email: { type: "string", value: "ADDRESS", description: "The contact's email. A new address creates a contact." },
+    "contact-id": { type: "string", value: "ID", description: "The contact's id instead of --email." },
+    payload: { type: "string", value: "JSON", description: "Event data as a JSON object." },
+    "idempotency-key": { type: "string", value: "KEY", description: "Reuse the same key when retrying an event." },
+  },
+  async run({ args, values, ctx, flags, out }) {
+    const event = arg(args, 0, "event");
+    const email = str(values, "email")?.trim();
+    const contactId = str(values, "contact-id")?.trim();
+    if (Boolean(email) === Boolean(contactId)) throw usage("Give either --email or --contact-id.");
+    const raw = str(values, "payload");
+    let payload: Record<string, unknown> | undefined;
+    if (raw !== undefined) {
+      try {
+        payload = JSON.parse(raw);
+      } catch {
+        throw usage("Pass a JSON object to --payload.");
+      }
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw usage("Pass a JSON object to --payload.");
+    }
+    const session = await requireSession(ctx, flags);
+    const idempotencyKey = str(values, "idempotency-key");
+    const accepted = await unwrap(
+      apiClient(ctx, session.key).events.send(
+        { event, ...(email ? { email } : { contactId }), ...(payload && { payload }) },
+        { signal: ctx.signal, ...(idempotencyKey && { idempotencyKey }) },
+      ),
+    );
+    out.result(accepted, () => {
+      out.fields([
+        ["Event", accepted.event],
+        ["Contact", accepted.contactId],
+      ]);
+      out.table(
+        accepted.runs,
+        [
+          { header: "RUN", value: (run) => run.id },
+          { header: "AUTOMATION", value: (run) => run.automationId },
+          { header: "STATUS", value: (run) => run.status },
+        ],
+        "No matching runs.",
+      );
+      if ("limitReached" in accepted && accepted.limitReached) out.warn("The monthly allowance blocked additional matching runs.");
+    });
+  },
+};
+
 export const templatesList: Command = {
   name: "templates list",
   summary: "List templates.",

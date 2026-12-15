@@ -365,6 +365,31 @@
       }
     },
     {
+      "name": "events.send: a blocked event surfaces a 429 when retries are disabled",
+      "operation": "events.send",
+      "body": {
+        "event": "order.paid",
+        "email": "amira@example.com"
+      },
+      "options": {
+        "max_retries": 0,
+        "headers": {
+          "Prefer": "code=429"
+        }
+      },
+      "expect": {
+        "status": 429,
+        "error": {
+          "name": "$api_error",
+          "status_code": 429
+        },
+        "attempts": 1,
+        "request_headers": {
+          "idempotency-key": "$present"
+        }
+      }
+    },
+    {
       "name": "domains.list: 429 is retried after retry-after, up to max_retries, then reported",
       "operation": "domains.list",
       "options": {

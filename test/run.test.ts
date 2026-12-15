@@ -53,6 +53,7 @@ describe("the command line", () => {
         "contacts get",
         "contacts create",
         "contacts delete",
+        "events send",
         "logs tail",
         "doctor",
         "mcp install",

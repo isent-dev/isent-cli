@@ -36,6 +36,42 @@ const record = (kind: string, status: string) => ({
   required: true,
 });
 
+describe("events send", () => {
+  const args = ["events", "send", "order.paid", "--contact-id", "con_1"];
+  it("reports partial acceptance and preserves payload keys and the caller's idempotency key", async () => {
+    const runs = [{ object: "automation_run", id: "run_1", automation_id: "au_1", status: "running" }];
+    const api = () => json({ object: "event", event: "order.paid", contact_id: "con_1", runs, limit_reached: true }, 202);
+    const result = await cli([...args, "--payload", '{"order_id":42}', "--idempotency-key", "order-42"], { env, api });
+    expect(result.code).toBe(0);
+    expect(result.calls).toHaveLength(1);
+    expect(result.calls[0]!.body).toEqual({ event: "order.paid", contact_id: "con_1", payload: { order_id: 42 } });
+    expect(result.calls[0]!.headers["idempotency-key"]).toBe("order-42");
+    expect(JSON.parse(result.stdout)).toMatchObject({ limitReached: true, runs: [{ automationId: "au_1" }] });
+    const tty = await cli(["events", "send", "order.paid", "--email", "a@example.com"], { env, api, tty: true });
+    expect(tty.stdout).toContain("run_1");
+    expect(tty.stderr).toContain("monthly allowance");
+  });
+
+  it("surfaces a fully blocked event as an error", async () => {
+    const api = () => json({ statusCode: 429, name: "monthly_quota_exceeded", message: "No runs left" }, 429, { "retry-after": "3600" });
+    const result = await cli(args, { env, api });
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.stderr).error.name).toBe("monthly_quota_exceeded");
+  });
+
+  it("rejects invalid payloads and ambiguous contacts before sending", async () => {
+    for (const extra of [
+      ["--payload", "[]"],
+      ["--payload", "{"],
+      ["--email", "a@example.com"],
+    ]) {
+      const result = await cli([...args, ...extra], { env });
+      expect(result.code).toBe(2);
+      expect(result.calls).toHaveLength(0);
+    }
+  });
+});
+
 describe("emails", () => {
   it("lists a page with --limit and --after, and gets one with its events", async () => {
     const api = routes({
