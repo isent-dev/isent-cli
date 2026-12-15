@@ -6,7 +6,8 @@ import { domainsAdd, domainsDelete, domainsGet, domainsList, domainsVerify } fro
 import { emailsCancel, emailsGet, emailsList, logsTail } from "./emails";
 import { keysCreate, keysDelete, keysList } from "./keys";
 import { mcpInstall } from "./mcp";
-import { send } from "./send";
+import { receivedEmailsDownload, receivedEmailsGet, receivedEmailsList } from "./received-emails";
+import { emailsSimulate, send } from "./send";
 import { webhooksCreate, webhooksDelete, webhooksDeliveries, webhooksList, webhooksListen, webhooksRotate } from "./webhooks";
 
 import { workspaceCall, workspaceLogin, workspaceLogout, workspaceTools } from "./workspace";
@@ -22,6 +23,10 @@ export const ALL_COMMANDS: readonly Command[] = [
   emailsList,
   emailsGet,
   emailsCancel,
+  emailsSimulate,
+  receivedEmailsList,
+  receivedEmailsGet,
+  receivedEmailsDownload,
   logsTail,
   domainsAdd,
   domainsVerify,

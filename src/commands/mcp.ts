@@ -35,6 +35,7 @@ const SERVER_NAME = "isent";
 export const MCP_TOOL_GROUPS = [
   "send",
   "emails",
+  "receiving",
   "domains",
   "contacts",
   "templates",

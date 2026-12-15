@@ -76,6 +76,9 @@ All good.
 | `isent profiles list` / `use <name>` | Several accounts: `--profile <name>` on any command, or `ISENT_PROFILE`. |
 | `isent send` | Send an email (see below). |
 | `isent emails list` / `get <id>` / `cancel <id>` | Sent emails, one with its delivery events, cancel a scheduled one. |
+| `isent emails simulate` | Preview a message and a sample event in the sandbox without sending. |
+| `isent received-emails list` / `get <id>` | Search received emails and inspect a message with its attachment IDs. |
+| `isent received-emails download <id> <attachment-id> --output FILE` | Save an attachment to a new file. |
 | `isent logs tail [-n N] [--interval 2s]` | Follow new emails and status changes as they happen. |
 | `isent domains add <name>` / `verify` / `list` / `get` / `delete` | Domains and their DNS records. |
 | `isent keys list` / `create <name>` / `delete <id>` | API keys. A new key's token is shown once. |
@@ -89,6 +92,30 @@ All good.
 
 `isent <command> --help` shows every option. Deletes, cancels and `webhooks rotate` ask before acting. Pass `--yes`
 to skip the question. Without a terminal to ask at, they refuse unless `--yes` is given.
+
+### Simulate an email
+
+Use a test-mode key without a domain restriction. The sandbox returns an unsigned sample event and sends no email or webhook.
+
+```sh
+isent emails simulate --event email.delivered --from sender@example.com --to help@example.com --subject Hi --text Hello
+```
+
+Use `--json` for the full preview and sample event. Other supported events are `email.bounced`, `email.complained` and `email.received`.
+
+### Received emails
+
+Use a live full-access key. The list includes retained messages even when no shared inbox is configured.
+
+```sh
+isent received-emails list --recipient help@example.com --query invoice --limit 10
+isent received-emails get em_123 --json
+isent received-emails download em_123 att_456 --output invoice.pdf
+```
+
+Use `--domain-id` to filter by receiving domain. To continue, repeat the filters and pass the last email ID with `--after`.
+The JSON detail includes headers, text, HTML and attachment availability. Downloads require an explicit file path
+and refuse to overwrite an existing file. The command prints the saved path and size.
 
 ### send
 
@@ -227,7 +254,7 @@ isent workspace login --profile support
 isent mcp install --workspace support --client claude --read-only
 ```
 
-The MCP server uses the CLI's saved workspace connection. OAuth tokens stay in the CLI's private configuration. For API-key access, run `isent mcp install` with your active API-key profile. That mode also supports `--enable` and, on macOS and Linux, `--allowed-file-dirs`.
+The MCP server uses the CLI's saved workspace connection. OAuth tokens stay in the CLI's private configuration. For API-key access, run `isent mcp install` with your active API-key profile. For received emails, opt in with `--enable receiving`. On macOS and Linux, you can also set `--allowed-file-dirs`.
 
 The installer detects clients or accepts `--client claude|cursor|vscode|all`. It previews changes with keys masked and asks before writing. Pass `--yes` for unattended setup. Config files with comments require a manual edit. Restart the client after setup.
 
