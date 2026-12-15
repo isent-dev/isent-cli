@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/isent-dev/isent-cli/compare/v1.3.0...v1.4.0) (2026-12-15)
+
+
+### Features
+
+* support inline email attachments ([#13](https://github.com/isent-dev/isent-cli/issues/13)) ([43d9a8b](https://github.com/isent-dev/isent-cli/commit/43d9a8bd86e59a91b13987e38b64b03882838672))
+
 ## [1.3.0](https://github.com/isent-dev/isent-cli/compare/v1.2.0...v1.3.0) (2026-12-15)
 
 
