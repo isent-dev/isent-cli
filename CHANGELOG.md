@@ -5,7 +5,7 @@
 
 ### Features
 
-* support received email and sandbox simulations ([#11](https://github.com/isent-dev/isent-cli/issues/11)) ([e14d17b](https://github.com/isent-dev/isent-cli/commit/e14d17b8bcc7454256e0840e38ececc44f4946d3))
+* List or retrieve received mail and download attachments with a live full-access key. Simulate delivery, bounce, complaint or inbound events with a test-mode key without a domain restriction. No message is stored or delivered by the simulator. ([#11](https://github.com/isent-dev/isent-cli/issues/11)) ([e14d17b](https://github.com/isent-dev/isent-cli/commit/e14d17b8bcc7454256e0840e38ececc44f4946d3))
 
 ## [1.2.0](https://github.com/isent-dev/isent-cli/compare/v1.1.1...v1.2.0) (2026-12-15)
 
