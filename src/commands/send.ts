@@ -61,6 +61,7 @@ export const send: Command = {
     bcc: { type: "string", multiple: true, value: "ADDRESS", description: "Bcc recipients; repeat or separate with commas." },
     "reply-to": { type: "string", multiple: true, value: "ADDRESS", description: "Reply-To addresses; repeat or separate with commas." },
     attach: { type: "string", multiple: true, value: "PATH", description: "Attach a file (repeatable; 3 MB in total)." },
+    inline: { type: "string", multiple: true, value: "ID=PATH", description: "Attach a file for HTML cid:ID references (repeatable)." },
     "scheduled-at": { type: "string", value: "WHEN", description: 'Send later: ISO 8601 or "in 1 hour" (up to 30 days).' },
     "idempotency-key": { type: "string", value: "KEY", description: "Send at most once per key (24 hours)." },
     tag: { type: "string", multiple: true, value: "NAME=VALUE", description: "Tag the email (repeatable)." },
@@ -92,6 +93,17 @@ export const send: Command = {
     const variables = pairs(values, "var");
     // The SDK reads each file when sending; a missing one fails as invalid_attachment before any request.
     const attachments: Attachment[] = repeated(input, "attach").map((path) => ({ path: resolve(ctx.cwd, path) }));
+    const inlineIds = new Set<string>();
+    for (const value of repeated(input, "inline")) {
+      const split = value.indexOf("=");
+      const contentId = value.slice(0, split);
+      if (split <= 0 || split === value.length - 1 || contentId.length > 78 || !/^[A-Za-z0-9._+-]+(?:@[A-Za-z0-9.-]+)?$/.test(contentId)) {
+        throw usage("Use --inline ID=PATH with a bare ID such as logo or logo@example.com.");
+      }
+      if (inlineIds.has(contentId)) throw usage("Each --inline attachment needs a unique ID.");
+      inlineIds.add(contentId);
+      attachments.push({ path: resolve(ctx.cwd, value.slice(split + 1)), contentId });
+    }
     const extraHeaders = headers(input);
     const params: SendEmailParams = {
       to,
