@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/isent-dev/isent-cli/compare/v1.2.0...v1.3.0) (2026-12-15)
+
+
+### Features
+
+* support received email and sandbox simulations ([#11](https://github.com/isent-dev/isent-cli/issues/11)) ([e14d17b](https://github.com/isent-dev/isent-cli/commit/e14d17b8bcc7454256e0840e38ececc44f4946d3))
+
 ## [1.2.0](https://github.com/isent-dev/isent-cli/compare/v1.1.1...v1.2.0) (2026-12-15)
 
 
